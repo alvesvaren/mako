@@ -12,6 +12,7 @@ type Props = {
   onPress: () => void;
   hasTVPreferredFocus?: boolean;
   snapOffset?: number;
+  badge?: string;
 };
 
 const imageFor = { poster: posterUrl, landscape: landscapeUrl } satisfies Record<Variant, unknown>;
@@ -23,7 +24,7 @@ function captions(item: BaseItem, variant: Variant) {
   return { title: item.Name, subtitle: item.ProductionYear?.toString() };
 }
 
-export function MediaCard({ item, variant, onPress, hasTVPreferredFocus, snapOffset }: Props) {
+export function MediaCard({ item, variant, onPress, hasTVPreferredFocus, snapOffset, badge }: Props) {
   return (
     <Card
       id={item.Id}
@@ -34,6 +35,7 @@ export function MediaCard({ item, variant, onPress, hasTVPreferredFocus, snapOff
       onPress={onPress}
       hasTVPreferredFocus={hasTVPreferredFocus}
       snapOffset={snapOffset}
+      badge={badge}
       {...captions(item, variant)}
     />
   );

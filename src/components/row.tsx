@@ -13,11 +13,14 @@ type Props = {
   autoFocus?: boolean;
   /** Where this row lands when one of its cards takes focus. */
   snapOffset?: number;
+  /** Starts scrolled to this card. */
+  initialIndex?: number;
+  badgeFor?: (item: BaseItem) => string | undefined;
 };
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffset = ROW_SNAP_OFFSET }: Props) {
+export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, badgeFor }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
@@ -35,8 +38,10 @@ export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffse
             onPress={() => onSelect(item)}
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}
+            badge={badgeFor?.(item)}
           />
         )}
+        initialScrollIndex={initialIndex}
         getItemLayout={(_, index) => ({ length: stride, offset: space.gutter + stride * index, index })}
         snapToAlignment="item"
         scrollAnimationDuration={motion.scroll}

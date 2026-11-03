@@ -1,0 +1,46 @@
+import { createVideoPlayer, type BufferOptions, type VideoPlayer } from 'expo-video';
+
+import type { Stream } from './jellyfin/playback';
+
+/** Start as soon as a sliver is buffered; the first bytes over the network are the slow part. */
+const PLAYING_BUFFER: BufferOptions = { minBufferForPlayback: 0.5, preferredForwardBufferDuration: 30 };
+/** A preloaded player only needs enough to start instantly, sparing the TV's memory and network. */
+const WARM_BUFFER: BufferOptions = { minBufferForPlayback: 0.5, preferredForwardBufferDuration: 4 };
+
+const keyOf = (stream: Stream) => stream.playSessionId ?? stream.uri;
+
+let warm: { key: string; player: VideoPlayer } | null = null;
+
+function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
+  const player = createVideoPlayer({ uri: stream.uri, headers: stream.headers, contentType: stream.contentType });
+  player.timeUpdateEventInterval = 0.5;
+  player.bufferOptions = buffer;
+  player.currentTime = startSeconds;
+  return player;
+}
+
+/**
+ * Opens and buffers a stream before the user presses play, so the player screen only has to
+ * start it. One player at a time: warming another stream releases the previous one.
+ */
+export function warmUp(stream: Stream, startSeconds: number) {
+  if (warm?.key === keyOf(stream)) return;
+  discardWarm();
+  warm = { key: keyOf(stream), player: create(stream, startSeconds, WARM_BUFFER) };
+}
+
+/** Releases the preloaded player, or only the one for `stream` when given. */
+export function discardWarm(stream?: Stream) {
+  if (!warm || (stream && warm.key !== keyOf(stream))) return;
+  warm.player.release();
+  warm = null;
+}
+
+/** Hands over the preloaded player for `stream`, or creates one. The caller releases it. */
+export function takePlayer(stream: Stream, startSeconds: number) {
+  if (warm?.key !== keyOf(stream)) return create(stream, startSeconds, PLAYING_BUFFER);
+  const { player } = warm;
+  warm = null;
+  player.bufferOptions = PLAYING_BUFFER;
+  return player;
+}

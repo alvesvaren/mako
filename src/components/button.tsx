@@ -14,18 +14,23 @@ type Props = {
   hasTVPreferredFocus?: boolean;
   selected?: boolean;
   disabled?: boolean;
+  onFocus?: () => void;
 };
 
 /** Pill button: quiet until focused, then inverts to white like the Jellyfin TV apps. */
-export function Button({ label, icon, onPress, hasTVPreferredFocus, selected, disabled }: Props) {
-  const { focused, scale, onFocus, onBlur } = useFocusScale();
+export function Button({ label, icon, onPress, hasTVPreferredFocus, selected, disabled, onFocus }: Props) {
+  const focus = useFocusScale();
+  const { focused, scale, onBlur } = focus;
   const color = focused ? colors.bg : selected ? colors.accent : colors.text;
 
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <Pressable
         onPress={onPress}
-        onFocus={onFocus}
+        onFocus={() => {
+          focus.onFocus();
+          onFocus?.();
+        }}
         onBlur={onBlur}
         disabled={disabled}
         hasTVPreferredFocus={hasTVPreferredFocus}

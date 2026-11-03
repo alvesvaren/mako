@@ -56,12 +56,15 @@ const mediaSource = z.object({
     .array(
       z.object({
         Type: z.string(),
+        Index: z.number(),
         DisplayTitle: z.string().nullish(),
         Codec: z.string().nullish(),
         IsExternal: z.boolean().nullish(),
       }),
     )
     .nullish(),
+  DefaultAudioStreamIndex: z.number().nullish(),
+  DefaultSubtitleStreamIndex: z.number().nullish(),
 });
 
 const playbackInfo = z.object({
@@ -79,15 +82,23 @@ export type Stream = {
   mediaSourceId: string;
   playSessionId: string | undefined;
   playMethod: PlayMethod;
-  /** Server-side names for the embedded tracks, in container order, for labelling the player's tracks. */
-  trackTitles: { audio: string[]; subtitle: string[] };
+  tracks: { audio: EmbeddedTracks; subtitle: EmbeddedTracks };
 };
 
+/**
+ * The server's view of the embedded tracks of one type, in container order — the same order the
+ * player lists them in. `defaultIndex` is the user's preferred track by that order, `null` for none.
+ */
+export type EmbeddedTracks = { titles: string[]; defaultIndex: number | null };
+
 /** Titles of embedded streams of one type. External subtitles are not visible to the player. */
-function embeddedTitles(streams: z.infer<typeof mediaSource>['MediaStreams'], type: 'Audio' | 'Subtitle') {
-  return (streams ?? [])
-    .filter(({ Type, IsExternal }) => Type === type && !IsExternal)
-    .map(({ DisplayTitle, Codec }) => DisplayTitle ?? Codec ?? '');
+function embeddedTracks(streams: z.infer<typeof mediaSource>['MediaStreams'], type: 'Audio' | 'Subtitle', defaultStream: number | null | undefined) {
+  const embedded = (streams ?? []).filter(({ Type, IsExternal }) => Type === type && !IsExternal);
+  const position = embedded.findIndex(({ Index }) => Index === defaultStream);
+  return {
+    titles: embedded.map(({ DisplayTitle, Codec }) => DisplayTitle ?? Codec ?? ''),
+    defaultIndex: position >= 0 ? position : null,
+  };
 }
 
 /** Negotiates a stream with the server, preferring direct play. */
@@ -116,7 +127,10 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
     itemId,
     mediaSourceId: source.Id,
     playSessionId: PlaySessionId ?? undefined,
-    trackTitles: { audio: embeddedTitles(source.MediaStreams, 'Audio'), subtitle: embeddedTitles(source.MediaStreams, 'Subtitle') },
+    tracks: {
+      audio: embeddedTracks(source.MediaStreams, 'Audio', source.DefaultAudioStreamIndex),
+      subtitle: embeddedTracks(source.MediaStreams, 'Subtitle', source.DefaultSubtitleStreamIndex),
+    },
   };
 
   if (source.SupportsDirectPlay || (source.SupportsDirectStream && !source.TranscodingUrl)) {

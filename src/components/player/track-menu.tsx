@@ -19,9 +19,9 @@ function labelsFor(tracks: Track[], titles: string[]) {
   return tracks.map((track, index) => (useServer ? titles[index] : track.label || track.language || `Spår ${index + 1}`));
 }
 
-type Props = { player: VideoPlayer; titles: Stream['trackTitles']; onClose: () => void };
+type Props = { player: VideoPlayer; tracks: Stream['tracks']; onClose: () => void };
 
-export function TrackMenu({ player, titles, onClose }: Props) {
+export function TrackMenu({ player, tracks, onClose }: Props) {
   const { availableAudioTracks } = useEvent(player, 'availableAudioTracksChange', { availableAudioTracks: player.availableAudioTracks });
   const { availableSubtitleTracks } = useEvent(player, 'availableSubtitleTracksChange', {
     availableSubtitleTracks: player.availableSubtitleTracks,
@@ -29,8 +29,8 @@ export function TrackMenu({ player, titles, onClose }: Props) {
   const { audioTrack } = useEvent(player, 'audioTrackChange', { audioTrack: player.audioTrack });
   const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: player.subtitleTrack });
 
-  const audioLabels = labelsFor(availableAudioTracks, titles.audio);
-  const subtitleLabels = labelsFor(availableSubtitleTracks, titles.subtitle);
+  const audioLabels = labelsFor(availableAudioTracks, tracks.audio.titles);
+  const subtitleLabels = labelsFor(availableSubtitleTracks, tracks.subtitle.titles);
 
   return (
     <TVFocusGuideView style={styles.menu} trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>

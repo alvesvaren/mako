@@ -4,9 +4,41 @@ import type { VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
 import { reportProgress, reportStart, reportStop, type Stream } from '@/lib/jellyfin/playback';
+import { takePlayer } from '@/lib/player';
 
 const REPORT_MS = 10_000;
 const SCRUB_COMMIT_MS = 650;
+
+/** Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount. */
+export function usePlayer(stream: Stream, startSeconds: number) {
+  const [player] = useState(() => takePlayer(stream, startSeconds));
+  useEffect(() => {
+    player.play();
+    return () => player.release();
+  }, [player]);
+  return player;
+}
+
+/**
+ * Selects the user's preferred audio and subtitle tracks as decided by the server. Only applied
+ * when the player and server agree on the track count, since tracks are matched by position.
+ */
+export function useDefaultTracks(player: VideoPlayer, { tracks }: Stream) {
+  const apply = () => {
+    const { availableAudioTracks: audio, availableSubtitleTracks: subtitles } = player;
+    if (tracks.audio.defaultIndex != null && audio.length === tracks.audio.titles.length) {
+      player.audioTrack = audio[tracks.audio.defaultIndex];
+    }
+    if (subtitles.length === tracks.subtitle.titles.length) {
+      player.subtitleTrack = tracks.subtitle.defaultIndex == null ? null : subtitles[tracks.subtitle.defaultIndex];
+    }
+  };
+  useEventListener(player, 'sourceLoad', apply);
+  // A preloaded player may have finished loading before this screen subscribed.
+  useEffect(() => {
+    if (player.status === 'readyToPlay') apply();
+  }, [player]);
+}
 
 /** Keeps the server's view of this session current, including pauses for the dashboard. */
 export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startSeconds: number) {
