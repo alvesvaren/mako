@@ -1,0 +1,38 @@
+# Mako
+
+Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.88, Media3 playback via `expo-video`.
+
+- Sign-in is Quick Connect only; the server address is typed once.
+- Seerr is found automatically (Streamyfin plugin config → manual address in Settings → Jellyfin host on :5055) and signed in without a password by approving a Seerr-initiated Quick Connect request with the app's own Jellyfin token.
+- The device profile in `src/lib/jellyfin/playback.ts` targets MediaTek TV SoCs (HEVC/AV1/VP9/Dolby Vision, AC3/EAC3/DTS), so most files direct-play.
+
+## Develop
+
+```bash
+source ~/Android/env.sh
+pnpm install
+pnpm prebuild                       # regenerates android/ for TV (EXPO_TV=1)
+cd android && ./gradlew app:assembleDebug -PreactNativeArchitectures=armeabi-v7a
+```
+
+The TV (TCL, Android TV 14) is 32-bit ARM, hence `armeabi-v7a`. Rebuild native code only after adding a package with native code; JS changes hot-reload.
+
+Fast refresh remounts the player and can leave a stale ExoPlayer behind; force-stop the app before judging playback. For real-world speed, install a release build (signed with the debug key, no Metro needed):
+
+```bash
+cd android && EXPO_TV=1 NODE_ENV=production ./gradlew app:assembleRelease -PreactNativeArchitectures=armeabi-v7a
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+### ADB under WSL
+
+The daemonized adb server hangs under WSL mirrored networking, so run it in the foreground without mDNS:
+
+```bash
+ADB_MDNS=0 adb nodaemon server &
+adb connect 192.168.1.160:5555
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb reverse tcp:8081 tcp:8081
+pnpm start --localhost
+adb shell am start -a android.intent.action.VIEW -d "exp+mako://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" se.alve.mako
+```

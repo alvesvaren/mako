@@ -1,0 +1,139 @@
+import Constants from 'expo-constants';
+import { z } from 'zod';
+
+import { getDeviceId, requireSession } from '../session';
+
+const CLIENT_NAME = 'Mako';
+const DEVICE_NAME = 'Android TV';
+const CLIENT_VERSION = Constants.expoConfig?.version ?? '0.0.0';
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function authorization(token?: string) {
+  const fields = {
+    Client: CLIENT_NAME,
+    Device: DEVICE_NAME,
+    DeviceId: getDeviceId(),
+    Version: CLIENT_VERSION,
+    ...(token ? { Token: token } : {}),
+  };
+  const pairs = Object.entries(fields).map(([key, value]) => `${key}="${encodeURIComponent(value)}"`);
+  return `MediaBrowser ${pairs.join(', ')}`;
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+type RequestOptions = {
+  method?: 'GET' | 'POST' | 'DELETE';
+  query?: Query;
+  body?: unknown;
+  token?: string;
+  signal?: AbortSignal;
+};
+
+/** React Native's `URL` lacks a working `searchParams`, so URLs are assembled by hand. */
+export function buildUrl(server: string, path: string, query: Query = {}) {
+  const params = Object.entries(query)
+    .filter((entry): entry is [string, string | number | boolean] => entry[1] !== undefined)
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+  const base = `${server.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+  return params ? `${base}?${params}` : base;
+}
+
+/** Calls a Jellyfin server and validates the JSON response. Pass `z.unknown()` for empty responses. */
+export async function serverRequest<S extends z.ZodType>(
+  server: string,
+  path: string,
+  schema: S,
+  { method = 'GET', query, body, token, signal }: RequestOptions = {},
+): Promise<z.infer<S>> {
+  const response = await fetch(buildUrl(server, path, query), {
+    method,
+    signal,
+    headers: {
+      Authorization: authorization(token),
+      Accept: 'application/json',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) throw new HttpError(response.status, `${method} ${path} → ${response.status}`);
+  const text = await response.text();
+  return schema.parse(text ? JSON.parse(text) : undefined);
+}
+
+/** Same as `serverRequest`, against the signed-in server with the session token. */
+export function api<S extends z.ZodType>(path: string, schema: S, options: Omit<RequestOptions, 'token'> = {}) {
+  const { server, token } = requireSession();
+  return serverRequest(server, path, schema, { ...options, token });
+}
+
+const userData = z.object({
+  PlaybackPositionTicks: z.number().nullish(),
+  PlayedPercentage: z.number().nullish(),
+  Played: z.boolean().nullish(),
+  UnplayedItemCount: z.number().nullish(),
+});
+
+export const baseItem = z.object({
+  Id: z.string(),
+  Name: z.string().nullish(),
+  Type: z.string(),
+  CollectionType: z.string().nullish(),
+  Overview: z.string().nullish(),
+  ProductionYear: z.number().nullish(),
+  OfficialRating: z.string().nullish(),
+  CommunityRating: z.number().nullish(),
+  RunTimeTicks: z.number().nullish(),
+  Genres: z.array(z.string()).nullish(),
+  SeriesId: z.string().nullish(),
+  SeriesName: z.string().nullish(),
+  SeasonId: z.string().nullish(),
+  IndexNumber: z.number().nullish(),
+  ParentIndexNumber: z.number().nullish(),
+  ImageTags: z.record(z.string(), z.string()).nullish(),
+  BackdropImageTags: z.array(z.string()).nullish(),
+  ParentBackdropItemId: z.string().nullish(),
+  ParentBackdropImageTags: z.array(z.string()).nullish(),
+  ParentThumbItemId: z.string().nullish(),
+  ParentThumbImageTag: z.string().nullish(),
+  ParentLogoItemId: z.string().nullish(),
+  ParentLogoImageTag: z.string().nullish(),
+  SeriesPrimaryImageTag: z.string().nullish(),
+  ProviderIds: z.record(z.string(), z.string().nullish()).nullish(),
+  UserData: userData.nullish(),
+});
+
+export type BaseItem = z.infer<typeof baseItem>;
+
+export const itemList = z.object({
+  Items: z.array(baseItem),
+  TotalRecordCount: z.number().nullish(),
+});
+
+export const TICKS_PER_SECOND = 10_000_000;
+
+export function formatRuntime(ticks: number | null | undefined) {
+  if (!ticks) return undefined;
+  const minutes = Math.round(ticks / TICKS_PER_SECOND / 60);
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/** Where playback should resume; finished items start over. */
+export function resumeSeconds({ UserData }: BaseItem) {
+  return UserData?.Played ? 0 : Math.floor((UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND);
+}
+
+export function episodeLabel({ ParentIndexNumber, IndexNumber }: BaseItem) {
+  if (IndexNumber == null) return undefined;
+  return `S${ParentIndexNumber ?? 1}:E${IndexNumber}`;
+}

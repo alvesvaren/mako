@@ -1,0 +1,162 @@
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+
+import { z } from 'zod';
+
+import { requireSession } from '../session';
+import { api, baseItem, itemList, TICKS_PER_SECOND } from './api';
+
+const segmentType = z.enum(['Intro', 'Outro', 'Recap', 'Preview', 'Commercial', 'Unknown']);
+
+const segment = z.object({ Id: z.string(), Type: segmentType.catch('Unknown'), StartTicks: z.number(), EndTicks: z.number() });
+
+export type SegmentType = z.infer<typeof segmentType>;
+export type Segment = { id: string; type: SegmentType; start: number; end: number };
+
+const CARD_FIELDS = 'Overview,ProviderIds';
+const ROW_LIMIT = 16;
+const PAGE_SIZE = 60;
+
+const userId = () => requireSession().userId;
+
+export const libraryQueries = {
+  views: () =>
+    queryOptions({
+      queryKey: ['views'],
+      queryFn: ({ signal }) => api('UserViews', itemList, { query: { userId: userId() }, signal }),
+      select: ({ Items }) => Items.filter(({ CollectionType }) => CollectionType === 'movies' || CollectionType === 'tvshows'),
+    }),
+
+  resume: () =>
+    queryOptions({
+      queryKey: ['resume'],
+      queryFn: ({ signal }) =>
+        api('UserItems/Resume', itemList, {
+          query: { userId: userId(), limit: ROW_LIMIT, mediaTypes: 'Video', fields: CARD_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb' },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
+  nextUp: () =>
+    queryOptions({
+      queryKey: ['nextUp'],
+      queryFn: ({ signal }) =>
+        api('Shows/NextUp', itemList, {
+          query: { userId: userId(), limit: ROW_LIMIT, fields: CARD_FIELDS, enableResumable: false },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
+  latest: (parentId: string) =>
+    queryOptions({
+      queryKey: ['latest', parentId],
+      queryFn: ({ signal }) =>
+        api('Items/Latest', baseItem.array(), {
+          query: { userId: userId(), parentId, limit: ROW_LIMIT, fields: CARD_FIELDS },
+          signal,
+        }),
+    }),
+
+  item: (id: string) =>
+    queryOptions({
+      queryKey: ['item', id],
+      queryFn: ({ signal }) => api(`Items/${id}`, baseItem, { query: { userId: userId() }, signal }),
+    }),
+
+  seasons: (seriesId: string) =>
+    queryOptions({
+      queryKey: ['seasons', seriesId],
+      queryFn: ({ signal }) => api(`Shows/${seriesId}/Seasons`, itemList, { query: { userId: userId() }, signal }),
+      select: ({ Items }) => Items,
+    }),
+
+  episodes: (seriesId: string, seasonId: string) =>
+    queryOptions({
+      queryKey: ['episodes', seriesId, seasonId],
+      queryFn: ({ signal }) =>
+        api(`Shows/${seriesId}/Episodes`, itemList, {
+          query: { userId: userId(), seasonId, fields: CARD_FIELDS },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
+  /** The episode to start when pressing play on a series. */
+  seriesNextUp: (seriesId: string) =>
+    queryOptions({
+      queryKey: ['nextUp', seriesId],
+      queryFn: ({ signal }) =>
+        api('Shows/NextUp', itemList, { query: { userId: userId(), seriesId, limit: 1, enableResumable: true }, signal }),
+      select: ({ Items }) => Items[0] ?? null,
+    }),
+
+  library: (parentId: string) =>
+    infiniteQueryOptions({
+      queryKey: ['library', parentId],
+      initialPageParam: 0,
+      queryFn: ({ signal, pageParam }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            parentId,
+            recursive: true,
+            includeItemTypes: 'Movie,Series',
+            sortBy: 'SortName',
+            sortOrder: 'Ascending',
+            startIndex: pageParam * PAGE_SIZE,
+            limit: PAGE_SIZE,
+            fields: CARD_FIELDS,
+          },
+          signal,
+        }),
+      getNextPageParam: ({ Items }, _pages, lastPage) => (Items.length === PAGE_SIZE ? lastPage + 1 : undefined),
+      select: ({ pages }) => pages.flatMap(({ Items }) => Items),
+    }),
+
+  search: (term: string) =>
+    queryOptions({
+      queryKey: ['search', term],
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            searchTerm: term,
+            recursive: true,
+            includeItemTypes: 'Movie,Series,Episode',
+            limit: 30,
+            fields: CARD_FIELDS,
+          },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+      enabled: term.length >= 2,
+    }),
+
+  /** Intro/outro/recap markers in seconds, from the server or a segment plugin such as Intro Skipper. */
+  segments: (itemId: string) =>
+    queryOptions({
+      queryKey: ['segments', itemId],
+      staleTime: Infinity,
+      queryFn: ({ signal }) => api(`MediaSegments/${itemId}`, z.object({ Items: z.array(segment) }), { signal }),
+      select: ({ Items }): Segment[] =>
+        Items.filter(({ Type }) => Type !== 'Unknown').map(({ Id, Type, StartTicks, EndTicks }) => ({
+          id: Id,
+          type: Type,
+          start: StartTicks / TICKS_PER_SECOND,
+          end: EndTicks / TICKS_PER_SECOND,
+        })),
+    }),
+
+  /** The episodes before and after one, across season boundaries. */
+  adjacentEpisodes: (seriesId: string, itemId: string) =>
+    queryOptions({
+      queryKey: ['adjacent', itemId],
+      queryFn: ({ signal }) =>
+        api(`Shows/${seriesId}/Episodes`, itemList, { query: { userId: userId(), adjacentTo: itemId, fields: CARD_FIELDS }, signal }),
+      select: ({ Items }) => {
+        const index = Items.findIndex(({ Id }) => Id === itemId);
+        return { previous: index > 0 ? Items[index - 1] : undefined, next: index >= 0 ? Items[index + 1] : undefined };
+      },
+    }),
+};

@@ -1,0 +1,57 @@
+import { FlatList, StyleSheet, Text, View } from 'react-native';
+
+import type { BaseItem } from '@/lib/jellyfin/api';
+import { cardSize, motion, space, type } from '@/theme';
+
+import { MediaCard } from './media-card';
+
+type Props = {
+  title: string;
+  items: BaseItem[] | undefined;
+  variant: 'poster' | 'landscape';
+  onSelect: (item: BaseItem) => void;
+  autoFocus?: boolean;
+  /** Where this row lands when one of its cards takes focus. */
+  snapOffset?: number;
+};
+
+export const ROW_SNAP_OFFSET = space.lg;
+
+export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffset = ROW_SNAP_OFFSET }: Props) {
+  if (!items.length) return null;
+  const stride = cardSize[variant].width + space.md;
+
+  return (
+    <View style={styles.row} scrollSnapOffset={snapOffset}>
+      <Text style={[type.section, styles.title]}>{title}</Text>
+      <FlatList
+        horizontal
+        data={items}
+        keyExtractor={({ Id }) => Id}
+        renderItem={({ item, index }) => (
+          <MediaCard
+            item={item}
+            variant={variant}
+            onPress={() => onSelect(item)}
+            hasTVPreferredFocus={autoFocus && index === 0}
+            snapOffset={space.gutter}
+          />
+        )}
+        getItemLayout={(_, index) => ({ length: stride, offset: space.gutter + stride * index, index })}
+        snapToAlignment="item"
+        scrollAnimationDuration={motion.scroll}
+        contentContainerStyle={styles.content}
+        showsHorizontalScrollIndicator={false}
+        initialNumToRender={8}
+        windowSize={5}
+        removeClippedSubviews
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { marginBottom: space.lg },
+  title: { marginLeft: space.gutter, marginBottom: space.sm },
+  content: { paddingHorizontal: space.gutter, paddingVertical: space.sm, gap: space.md },
+});
