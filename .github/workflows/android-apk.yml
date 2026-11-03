@@ -38,7 +38,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # The runner ships the SDK; this accepts licenses so Gradle can fetch the NDK and build tools it
+      # needs. The default package list includes `tools`, which no longer exists.
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - uses: gradle/actions/setup-gradle@v4
 
