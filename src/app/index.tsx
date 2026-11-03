@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button, type IconName } from '@/components/button';
 import { Row } from '@/components/row';
+import { SeerrUpcomingRow } from '@/components/seerr-row';
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries } from '@/lib/jellyfin/library';
 import { useSession } from '@/lib/session';
@@ -54,6 +55,8 @@ function HomeContent() {
       {views.data?.map((view, index) => (
         <Row key={view.Id} title={`Nytt i ${view.Name}`} items={latest[index]?.data} variant="poster" onSelect={openItem} />
       ))}
+      {/* Last, so it never pushes the library rows around when Seerr answers late. */}
+      <SeerrUpcomingRow />
     </ScrollView>
   );
 }

@@ -4,7 +4,7 @@ import { useDeferredValue, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PosterGrid } from '@/components/poster-grid';
-import { SeerrRow } from '@/components/seerr-row';
+import { SeerrSearchRow } from '@/components/seerr-row';
 import { TextField } from '@/components/text-field';
 import { libraryQueries } from '@/lib/jellyfin/library';
 import { colors, space, type } from '@/theme';
@@ -19,7 +19,11 @@ export default function Search() {
       <PosterGrid
         items={data}
         onSelect={({ Id }) => router.push({ pathname: '/item/[id]', params: { id: Id } })}
-        footer={<SeerrRow term={query} />}
+        footer={
+          <View style={styles.footer}>
+            <SeerrSearchRow term={query} />
+          </View>
+        }
         header={
           <View style={styles.header}>
             <TextField
@@ -40,4 +44,6 @@ export default function Search() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { gap: space.md, marginBottom: space.lg },
+  // The grid is padded by the gutter; the row brings its own so its cards scroll to the screen edge.
+  footer: { marginTop: space.lg, marginHorizontal: -space.gutter },
 });

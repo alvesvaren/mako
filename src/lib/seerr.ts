@@ -109,7 +109,43 @@ export async function setSeerrOverride(url: string) {
 
 export const getSeerrOverride = () => SecureStore.getItemAsync(OVERRIDE_KEY);
 
-const details = searchResult.omit({ mediaType: true });
+const episodeRef = z.object({ airDate: z.string().nullish(), seasonNumber: z.number(), episodeNumber: z.number() });
+
+const details = searchResult.omit({ mediaType: true }).extend({
+  /** TV only: the next episode TMDB knows an air date for. */
+  nextEpisodeToAir: episodeRef.nullish(),
+});
+
+export type SeerrDetails = z.infer<typeof details> & { mediaType: SeerrResult['mediaType'] };
+
+const requestPage = z.object({
+  results: z.array(z.object({ media: z.object({ tmdbId: z.number(), mediaType: z.string() }) })),
+});
+
+const UPCOMING_LIMIT = 20;
+
+/**
+ * Requested titles that are not in the library yet: awaiting approval, downloading, or not released.
+ * Seerr's `unavailable` filter keeps pending and approved requests whose media is not fully available.
+ * Users without permission to see others' requests get only their own.
+ */
+async function fetchUpcoming(base: string, signal: AbortSignal): Promise<SeerrDetails[]> {
+  const { results } = await seerr(base, 'request', requestPage, {
+    query: { take: UPCOMING_LIMIT * 2, skip: 0, filter: 'unavailable', sort: 'added' },
+    signal,
+  });
+  const unique = new Map<string, { mediaType: SeerrResult['mediaType']; tmdbId: number }>();
+  for (const { media } of results) {
+    if (media.mediaType !== 'movie' && media.mediaType !== 'tv') continue;
+    unique.set(`${media.mediaType}-${media.tmdbId}`, { mediaType: media.mediaType, tmdbId: media.tmdbId });
+  }
+  const settled = await Promise.allSettled(
+    [...unique.values()]
+      .slice(0, UPCOMING_LIMIT)
+      .map(async ({ mediaType, tmdbId }) => ({ ...(await seerr(base, `${mediaType}/${tmdbId}`, details, { signal })), mediaType })),
+  );
+  return settled.flatMap((result) => (result.status === 'fulfilled' && result.value.mediaInfo?.status !== MediaStatus.Available ? [result.value] : []));
+}
 
 export const seerrQueries = {
   connection: () =>
@@ -135,6 +171,14 @@ export const seerrQueries = {
       enabled: Boolean(base),
       queryFn: ({ signal }) => seerr(base ?? '', `${mediaType}/${id}`, details, { signal }),
     }),
+
+  upcoming: (base: string | undefined) =>
+    queryOptions({
+      queryKey: ['seerr', 'upcoming', base],
+      enabled: Boolean(base),
+      staleTime: 5 * 60 * 1000,
+      queryFn: ({ signal }) => fetchUpcoming(base ?? '', signal),
+    }),
 };
 
 export const statusLabel: Partial<Record<number, string>> = {
@@ -143,6 +187,28 @@ export const statusLabel: Partial<Record<number, string>> = {
   [MediaStatus.PartiallyAvailable]: 'Delvis',
   [MediaStatus.Available]: 'Finns',
 };
+
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+/** `14 nov`, with the year only when it is not this year. Dates are TMDB's `YYYY-MM-DD`. */
+function formatDay(date: string) {
+  const parsed = new Date(`${date.slice(0, 10)}T12:00:00`);
+  const sameYear = parsed.getFullYear() === new Date().getFullYear();
+  return parsed.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+/** When a requested title can be expected: the next episode's or the premiere's date while still ahead, else the year. */
+export function upcomingLabel(media: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
+  const now = today();
+  const next = media.nextEpisodeToAir;
+  if (next?.airDate && next.airDate >= now) return `S${next.seasonNumber}E${next.episodeNumber} ${formatDay(next.airDate)}`;
+  const release = media.releaseDate ?? media.firstAirDate;
+  if (release && release > now) return `Premiär ${formatDay(release)}`;
+  return release?.slice(0, 4);
+}
 
 export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) {
   return seerr(base, 'request', z.unknown(), {
