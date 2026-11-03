@@ -66,28 +66,108 @@ export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startS
   }, [stream, queryClient]);
 }
 
+/** A burst of presses ends once none has come for this long; then the last target is sought. */
+const BURST_MS = 400;
+/** Holding a direction moves the target every tick, starting at duration / HOLD_STEPS per tick… */
+const HOLD_TICK_MS = 100;
+const HOLD_STEPS = 200;
+const HOLD_MIN_STEP_S = 5;
+/** …and speeding up to this many times that over HOLD_RAMP_MS. */
+const HOLD_MAX_SPEEDUP = 3;
+const HOLD_RAMP_MS = 2000;
+/** The player counts as arrived once it reports a time this close to the target (seeks snap to keyframes). */
+const ARRIVED_S = 7;
+/** Stop waiting for the player to report the new position after this long. */
+const ARRIVE_TIMEOUT_MS = 2500;
+
 /**
- * Collects repeated seek presses into one target and seeks once the presses stop,
- * so holding right does not restart buffering on every step.
+ * Seeking by remote. A single press seeks at once; further presses in quick succession only move
+ * the target and are sought together when they stop, so tapping does not restart buffering each
+ * time. Holding a direction (`startHold`/`endHold`) sweeps the target, faster the longer it is held,
+ * and seeks on release. The target stays on screen until the player reports being there, so the
+ * timeline never flashes back to the old position.
  */
 export function useScrub(player: VideoPlayer, duration: number) {
   const [target, setTarget] = useState<number | null>(null);
-  const pending = useRef<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const shown = useRef<number | null>(null);
+  /** Position of the last seek, until the player reports it. */
+  const sought = useRef<number | null>(null);
+  const bursting = useRef(false);
+  const holding = useRef(false);
+  const burstTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const arriveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const holdTimer = useRef<ReturnType<typeof setInterval>>(undefined);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(burstTimer.current);
+      clearTimeout(arriveTimer.current);
+      clearInterval(holdTimer.current);
+    },
+    [],
+  );
 
-  const by = (seconds: number) => {
-    const next = Math.max(0, Math.min(duration || Infinity, (pending.current ?? player.currentTime) + seconds));
-    pending.current = next;
-    setTarget(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      player.currentTime = next;
-      pending.current = null;
-      setTarget(null);
-    }, SCRUB_COMMIT_MS);
+  const show = (value: number | null) => {
+    shown.current = value;
+    setTarget(value);
   };
 
-  return { target, by };
+  const arrived = () => {
+    clearTimeout(arriveTimer.current);
+    sought.current = null;
+    if (!bursting.current && !holding.current) show(null);
+  };
+
+  const seek = (to: number) => {
+    player.currentTime = to;
+    sought.current = to;
+    clearTimeout(arriveTimer.current);
+    arriveTimer.current = setTimeout(arrived, ARRIVE_TIMEOUT_MS);
+  };
+
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (sought.current != null && !bursting.current && !holding.current && Math.abs(currentTime - sought.current) < ARRIVED_S) arrived();
+  });
+
+  const move = (seconds: number) => {
+    const from = shown.current ?? player.currentTime;
+    const next = Math.max(0, Math.min(duration || Infinity, from + seconds));
+    show(next);
+    return next;
+  };
+
+  const by = (seconds: number) => {
+    if (holding.current) return;
+    const next = move(seconds);
+    if (!bursting.current) seek(next);
+    bursting.current = true;
+    clearTimeout(burstTimer.current);
+    burstTimer.current = setTimeout(() => {
+      bursting.current = false;
+      if (shown.current != null && shown.current !== sought.current) seek(shown.current);
+      else if (sought.current == null) show(null);
+    }, BURST_MS);
+  };
+
+  const startHold = (direction: 1 | -1) => {
+    if (holding.current) return;
+    holding.current = true;
+    bursting.current = false;
+    clearTimeout(burstTimer.current);
+    const began = Date.now();
+    const step = Math.max(HOLD_MIN_STEP_S, (duration || 0) / HOLD_STEPS) * direction;
+    move(step);
+    holdTimer.current = setInterval(() => {
+      move(step * Math.min(HOLD_MAX_SPEEDUP, 1 + (Date.now() - began) / HOLD_RAMP_MS));
+    }, HOLD_TICK_MS);
+  };
+
+  const endHold = () => {
+    if (!holding.current) return;
+    holding.current = false;
+    clearInterval(holdTimer.current);
+    if (shown.current != null) seek(shown.current);
+  };
+
+  return { target, by, startHold, endHold };
 }

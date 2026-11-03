@@ -22,21 +22,24 @@ import { colors, space, type } from '@/theme';
 
 const SEEK_BACK_S = 10;
 const SEEK_FORWARD_S = 30;
-const SEEK_LONG_S = 60;
 const OVERLAY_MS = 4000;
 /** Hide the skip prompt in a segment's last moments, when skipping would barely help. */
 const SEGMENT_TAIL_S = 1;
-/** react-native-tvos forwards only key-up presses on Android TV unless key-down events are enabled. */
+/**
+ * react-native-tvos forwards only key-up presses on Android TV unless key-down events are enabled.
+ * The exception is holding an arrow: one `longLeft`/`longRight` key-down once the hold is
+ * recognised, then the same event as key-up on release.
+ */
 const KEY_DOWN = '0';
 
 const SEEK_KEYS: Record<string, number> = {
   left: -SEEK_BACK_S,
   rewind: -SEEK_BACK_S,
-  longLeft: -SEEK_LONG_S,
   right: SEEK_FORWARD_S,
   fastForward: SEEK_FORWARD_S,
-  longRight: SEEK_LONG_S,
 };
+
+const HOLD_KEYS: Record<string, 1 | -1> = { longLeft: -1, longRight: 1 };
 
 const SKIP_LABELS: Record<SegmentType, string> = {
   Intro: 'Hoppa över intro',
@@ -190,7 +193,17 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   });
 
   useTVEventHandler((event) => {
-    if (String(event.eventKeyAction) === KEY_DOWN || menuOpen) return;
+    const keyDown = String(event.eventKeyAction) === KEY_DOWN;
+    const hold = HOLD_KEYS[event.eventType];
+    // Released wherever focus went, so a sweep never keeps running.
+    if (hold && !keyDown) scrub.endHold();
+    if (menuOpen) return;
+    if (hold) {
+      poke();
+      if (keyDown && focusArea.current === 'timeline') scrub.startHold(hold);
+      return;
+    }
+    if (keyDown) return;
     poke();
     if (event.eventType === 'playPause') return togglePlay();
     const seek = SEEK_KEYS[event.eventType];
