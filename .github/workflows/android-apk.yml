@@ -1,0 +1,73 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  # Builds PRs too, so a change that breaks the native build shows up before it lands on main.
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_TV: '1'
+  # The TV is 32-bit ARM; one ABI keeps the build fast and the APK small.
+  ABIS: armeabi-v7a
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          # The lockfile is written by pnpm 11; pnpm 10 rejects its patch hashes.
+          version: 11.28.10
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Generate android/
+        run: pnpm prebuild
+
+      # Release builds embed the JS bundle and are signed with the template's debug key,
+      # the same as local builds, so `adb install -r` works over either.
+      - name: Build release APK
+        working-directory: android
+        env:
+          NODE_ENV: production
+        run: ./gradlew app:assembleRelease -PreactNativeArchitectures=$ABIS --no-daemon
+
+      - name: Name APK
+        id: apk
+        run: |
+          name="mako-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
+          mv android/app/build/outputs/apk/release/app-release.apk "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+          if-no-files-found: error
+          retention-days: 30
