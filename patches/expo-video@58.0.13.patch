@@ -1,0 +1,154 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 3521ccaa234030423f9429ba724970845c2771f7..30e470233826c01eadb50a1577f3f7d0e1ff9dee 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -25,6 +25,8 @@ dependencies {
+   implementation "androidx.media3:media3-exoplayer-hls:${androidxMedia3Version}"
+   implementation "androidx.media3:media3-ui:${androidxMedia3Version}"
+   implementation "androidx.media3:media3-datasource-okhttp:${androidxMedia3Version}"
++  // libass-backed ASS/SSA subtitle rendering (same library as the Fladder Jellyfin client)
++  api "io.github.peerless2012:ass-media:0.5.1"
+ 
+   def fragment_version = "1.8.9"
+   implementation "androidx.fragment:fragment:$fragment_version"
+diff --git a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e0803f01e79 100644
+--- a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
++++ b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+@@ -19,6 +19,11 @@ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.exoplayer.DecoderReuseEvaluation
+ import androidx.media3.exoplayer.DefaultRenderersFactory
+ import androidx.media3.exoplayer.ExoPlayer
++import io.github.peerless2012.ass.media.AssHandler
++import io.github.peerless2012.ass.media.AssHandlerConfig
++import io.github.peerless2012.ass.media.factory.AssRenderersFactory
++import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
++import io.github.peerless2012.ass.media.type.AssRenderType
+ import androidx.media3.exoplayer.analytics.AnalyticsListener
+ import androidx.media3.exoplayer.hls.HlsManifest
+ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+@@ -74,8 +79,12 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+   val audioTracks: VideoPlayerAudioTracks = VideoPlayerAudioTracks(this)
+   val trackSelector = DefaultTrackSelector(context)
+ 
++  // Renders ASS/SSA with libass into Media3 cues, keeping styling, positioning and embedded fonts.
++  val assHandler = AssHandler(AssRenderType.CUES, AssHandlerConfig())
++  val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
++
+   val player = ExoPlayer
+-    .Builder(context, renderersFactory)
++    .Builder(context, AssRenderersFactory(assHandler, renderersFactory))
+     .apply {
+       setLooper(context.mainLooper)
+       setLoadControl(loadControl)
+@@ -90,6 +99,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+       playerBuilderOptions?.videoChangeFrameRateStrategy?.let {
+         videoChangeFrameRateStrategy = it.toMedia3Strategy()
+       }
++      assHandler.init(this)
+     }
+ 
+   internal val firstFrameEventGenerator: FirstFrameEventGenerator
+@@ -417,6 +427,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+       player.removeListener(playerListener)
+       player.removeAnalyticsListener(analyticsListener)
+       player.release()
++      assHandler.release()
+     }
+     uncommittedSource = null
+     commitedSource = null
+@@ -447,7 +458,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+     currentVideoTrack = null
+ 
+     val newSource = uncommittedSource
+-    val mediaSource = newSource?.toMediaSource(context)
++    val mediaSource = newSource?.toMediaSource(context, assSubtitleParserFactory, assHandler)
+ 
+     mediaSource?.let {
+       player.setMediaSource(it)
+diff --git a/android/src/main/java/expo/modules/video/records/VideoSource.kt b/android/src/main/java/expo/modules/video/records/VideoSource.kt
+index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..e47f99aca9032e48e9f335a6a58f1d051d022410 100644
+--- a/android/src/main/java/expo/modules/video/records/VideoSource.kt
++++ b/android/src/main/java/expo/modules/video/records/VideoSource.kt
+@@ -16,6 +16,8 @@ import expo.modules.kotlin.records.Field
+ import expo.modules.kotlin.records.Record
+ import expo.modules.video.UnsupportedDRMTypeException
+ import expo.modules.video.buildExpoVideoMediaSource
++import io.github.peerless2012.ass.media.AssHandler
++import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+ import expo.modules.video.enums.ContentType
+ import java.io.Serializable
+ import expo.modules.kotlin.types.OptimizedRecord
+@@ -44,9 +46,13 @@ class VideoSource(
+       "ContentType:${this.contentType.value}"
+   }
+ 
+-  fun toMediaSource(context: Context): MediaSource? {
++  fun toMediaSource(
++    context: Context,
++    assSubtitleParserFactory: AssSubtitleParserFactory? = null,
++    assHandler: AssHandler? = null
++  ): MediaSource? {
+     this.uri ?: return null
+-    return buildExpoVideoMediaSource(context, this)
++    return buildExpoVideoMediaSource(context, this, assSubtitleParserFactory, assHandler)
+   }
+ 
+   fun toMediaItem(context: Context) = MediaItem
+diff --git a/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt b/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
+index 0f1207c76c98b17ad835843f9ae5d15951206a81..3016344821e4784ce37765ca69ef31a67af3ab1c 100644
+--- a/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
++++ b/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
+@@ -10,6 +10,10 @@ import androidx.media3.datasource.DefaultDataSource
+ import androidx.media3.datasource.cache.CacheDataSource
+ import androidx.media3.datasource.okhttp.OkHttpDataSource
+ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
++import androidx.media3.extractor.DefaultExtractorsFactory
++import io.github.peerless2012.ass.media.AssHandler
++import io.github.peerless2012.ass.media.kt.withAssMkvSupport
++import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
+ import androidx.media3.exoplayer.source.MediaSource
+ import expo.modules.video.cache.CachePolicy
+ import expo.modules.video.cache.CacheVariantIndex
+@@ -177,9 +181,17 @@ private fun evictCacheEntry(url: String, storageKey: String) {
+ fun buildMediaSourceFactory(
+   context: Context,
+   dataSourceFactory: DataSource.Factory,
+-  fallbackOnTransportError: Boolean = false
++  fallbackOnTransportError: Boolean = false,
++  assSubtitleParserFactory: AssSubtitleParserFactory? = null,
++  assHandler: AssHandler? = null
+ ): MediaSource.Factory {
+-  val factory = DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
++  val factory = if (assSubtitleParserFactory != null && assHandler != null) {
++    // Swaps in an MKV extractor that hands ASS headers, dialogue and embedded fonts to libass.
++    DefaultMediaSourceFactory(dataSourceFactory, DefaultExtractorsFactory().withAssMkvSupport(assSubtitleParserFactory, assHandler))
++      .setSubtitleParserFactory(assSubtitleParserFactory)
++  } else {
++    DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
++  }
+   if (fallbackOnTransportError) {
+     factory.setLoadErrorHandlingPolicy(TransportFallbackLoadErrorHandlingPolicy())
+   }
+@@ -189,7 +201,9 @@ fun buildMediaSourceFactory(
+ @OptIn(UnstableApi::class)
+ fun buildExpoVideoMediaSource(
+   context: Context,
+-  videoSource: VideoSource
++  videoSource: VideoSource,
++  assSubtitleParserFactory: AssSubtitleParserFactory? = null,
++  assHandler: AssHandler? = null
+ ): MediaSource {
+   val dataSourceFactory = if (videoSource.useCaching) {
+     buildCacheDataSourceFactory(context, videoSource)
+@@ -201,7 +215,9 @@ fun buildExpoVideoMediaSource(
+   val mediaSourceFactory = buildMediaSourceFactory(
+     context,
+     dataSourceFactory,
+-    fallbackOnTransportError = videoSource.useCaching
++    fallbackOnTransportError = videoSource.useCaching,
++    assSubtitleParserFactory = assSubtitleParserFactory,
++    assHandler = assHandler
+   )
+   val mediaItem = videoSource.toMediaItem(context)
+   return mediaSourceFactory.createMediaSource(mediaItem)
