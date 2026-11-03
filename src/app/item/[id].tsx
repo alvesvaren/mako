@@ -29,18 +29,21 @@ function play(item: BaseItem, start = resumeSeconds(item)) {
 /**
  * Negotiates and preloads the stream for the likely next press while the user reads, so pressing
  * play only has to start a player that is already buffered.
+ *
+ * Paused while `active` is false: opening a stream makes ExoPlayer download, demux and hand embedded
+ * fonts to libass, which on the TV's weak CPU stutters any list being scrolled at the same time.
  */
-function useWarmPlayback(item: BaseItem | null | undefined) {
+function useWarmPlayback(item: BaseItem | null | undefined, active: boolean) {
   const start = item ? resumeSeconds(item) : 0;
   const { data: stream } = useQuery({ ...playbackQueries.stream(item?.Id ?? '', start), enabled: Boolean(item) });
   useEffect(() => {
-    if (!stream) return;
+    if (!stream || !active) return;
     const timer = setTimeout(() => warmUp(stream, start), WARM_DELAY_MS);
     return () => {
       clearTimeout(timer);
       discardWarm(stream);
     };
-  }, [stream, start]);
+  }, [stream, start, active]);
 }
 
 export default function ItemScreen() {
@@ -80,13 +83,14 @@ function Meta({ item }: { item: BaseItem }) {
   );
 }
 
-function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }) {
-  const backdrop = backdropUrl(item, BACKDROP);
-  const logo = logoUrl(item, LOGO);
-
+/**
+ * Backdrop and scrims, flattened into one GPU texture. Otherwise every frame of a scroll on top of
+ * it redraws a full-screen image and two full-screen gradients, more than the TV's GPU keeps up with.
+ */
+function Backdrop({ uri }: { uri: string | undefined }) {
   return (
-    <View style={styles.screen}>
-      {backdrop ? <Image source={backdrop} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} /> : null}
+    <View style={StyleSheet.absoluteFill} pointerEvents="none" renderToHardwareTextureAndroid>
+      {uri ? <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} /> : null}
       <LinearGradient
         colors={['rgba(11,11,13,0.97)', 'rgba(11,11,13,0.75)', 'rgba(11,11,13,0.1)']}
         locations={[0, 0.45, 1]}
@@ -95,6 +99,20 @@ function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient colors={['transparent', colors.bg]} locations={[0.5, 1]} style={StyleSheet.absoluteFill} />
+    </View>
+  );
+}
+
+function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }) {
+  const logo = logoUrl(item, LOGO);
+  // True while focus is in the season tabs or episode list rather than on the play buttons.
+  const [browsing, setBrowsing] = useState(!autoFocus);
+  const browse = () => setBrowsing(true);
+  const stopBrowsing = () => setBrowsing(false);
+
+  return (
+    <View style={styles.screen}>
+      <Backdrop uri={backdropUrl(item, BACKDROP)} />
 
       <ScrollView contentContainerStyle={styles.content} snapToAlignment="item" scrollAnimationDuration={motion.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.info} scrollSnapOffset={TOP}>
@@ -110,37 +128,45 @@ function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }
               {item.Overview}
             </Text>
           ) : null}
-          {item.Type === 'Series' ? <SeriesActions series={item} autoFocus={autoFocus} /> : <PlayActions item={item} autoFocus={autoFocus} />}
+          {item.Type === 'Series' ? (
+            <SeriesActions series={item} autoFocus={autoFocus} warm={!browsing} onFocus={stopBrowsing} />
+          ) : (
+            <PlayActions item={item} autoFocus={autoFocus} warm={!browsing} onFocus={stopBrowsing} />
+          )}
         </View>
-        {item.Type === 'Series' ? <Seasons seriesId={item.Id} onSelect={(episode) => router.push({ pathname: '/item/[id]', params: { id: episode.Id } })} /> : null}
+        {item.Type === 'Series' ? (
+          <Seasons seriesId={item.Id} onFocus={browse} onSelect={(episode) => router.push({ pathname: '/item/[id]', params: { id: episode.Id } })} />
+        ) : null}
         {item.Type === 'Episode' && item.SeriesId ? (
-          <Seasons seriesId={item.SeriesId} currentEpisode={item} onSelect={(episode) => router.setParams({ id: episode.Id })} />
+          <Seasons seriesId={item.SeriesId} currentEpisode={item} onFocus={browse} onSelect={(episode) => router.setParams({ id: episode.Id })} />
         ) : null}
       </ScrollView>
     </View>
   );
 }
 
-function PlayActions({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }) {
-  useWarmPlayback(item);
+type ActionsProps = { autoFocus: boolean; warm: boolean; onFocus: () => void };
+
+function PlayActions({ item, autoFocus, warm, onFocus }: ActionsProps & { item: BaseItem }) {
+  useWarmPlayback(item, warm);
   const position = resumeSeconds(item);
   return (
     <View style={styles.actions}>
       {position > 0 ? (
         <>
-          <Button icon="play" label={`Fortsätt ${formatClock(position)}`} onPress={() => play(item)} hasTVPreferredFocus={autoFocus} />
-          <Button icon="refresh" label="Från början" onPress={() => play(item, 0)} />
+          <Button icon="play" label={`Fortsätt ${formatClock(position)}`} onPress={() => play(item)} hasTVPreferredFocus={autoFocus} onFocus={onFocus} />
+          <Button icon="refresh" label="Från början" onPress={() => play(item, 0)} onFocus={onFocus} />
         </>
       ) : (
-        <Button icon="play" label="Spela" onPress={() => play(item)} hasTVPreferredFocus={autoFocus} />
+        <Button icon="play" label="Spela" onPress={() => play(item)} hasTVPreferredFocus={autoFocus} onFocus={onFocus} />
       )}
     </View>
   );
 }
 
-function SeriesActions({ series, autoFocus }: { series: BaseItem; autoFocus: boolean }) {
+function SeriesActions({ series, autoFocus, warm, onFocus }: ActionsProps & { series: BaseItem }) {
   const { data: next } = useQuery(libraryQueries.seriesNextUp(series.Id));
-  useWarmPlayback(next);
+  useWarmPlayback(next, warm);
   return (
     <View style={styles.actions}>
       <Button
@@ -149,6 +175,7 @@ function SeriesActions({ series, autoFocus }: { series: BaseItem; autoFocus: boo
         disabled={!next}
         onPress={() => next && play(next)}
         hasTVPreferredFocus={autoFocus}
+        onFocus={onFocus}
       />
     </View>
   );
@@ -159,9 +186,11 @@ type SeasonsProps = {
   /** On an episode's page: opens its season and marks it in the list. */
   currentEpisode?: BaseItem;
   onSelect: (episode: BaseItem) => void;
+  /** Focus entered the season tabs or the episode list. */
+  onFocus: () => void;
 };
 
-function Seasons({ seriesId, currentEpisode, onSelect }: SeasonsProps) {
+function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) {
   const { data: seasons = [] } = useQuery(libraryQueries.seasons(seriesId));
   const [chosen, setChosen] = useState<string>();
   const seasonId = chosen ?? currentEpisode?.SeasonId ?? seasons.find(({ UserData }) => !UserData?.Played)?.Id ?? seasons[0]?.Id;
@@ -172,7 +201,7 @@ function Seasons({ seriesId, currentEpisode, onSelect }: SeasonsProps) {
     <View style={styles.seasons} scrollSnapOffset={space.xl}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTabs}>
         {seasons.map((season) => (
-          <Button key={season.Id} label={season.Name ?? ''} selected={season.Id === seasonId} onPress={() => setChosen(season.Id)} />
+          <Button key={season.Id} label={season.Name ?? ''} selected={season.Id === seasonId} onPress={() => setChosen(season.Id)} onFocus={onFocus} />
         ))}
       </ScrollView>
       <Row
@@ -181,6 +210,7 @@ function Seasons({ seriesId, currentEpisode, onSelect }: SeasonsProps) {
         items={episodes}
         variant="landscape"
         onSelect={onSelect}
+        onFocus={onFocus}
         snapOffset={space.xl}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
         badgeFor={(episode) => (episode.Id === currentEpisode?.Id ? 'Nu' : undefined)}

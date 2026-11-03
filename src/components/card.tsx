@@ -16,13 +16,15 @@ export type CardProps = {
   watched?: boolean;
   badge?: string;
   onPress: () => void;
+  onFocus?: () => void;
   hasTVPreferredFocus?: boolean;
   /** Where the focused card lands inside its scroll view (TV snap scrolling). */
   snapOffset?: number;
 };
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, onPress, hasTVPreferredFocus, snapOffset }: CardProps) {
-  const { focused, scale, onFocus, onBlur } = useFocusScale();
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
+  const focus = useFocusScale();
+  const { focused, scale, onBlur } = focus;
   const size = cardSize[variant];
 
   return (
@@ -30,7 +32,10 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
       <Animated.View style={{ transform: [{ scale }] }}>
         <Pressable
           onPress={onPress}
-          onFocus={onFocus}
+          onFocus={() => {
+            focus.onFocus();
+            onFocus?.();
+          }}
           onBlur={onBlur}
           hasTVPreferredFocus={hasTVPreferredFocus}
           style={[styles.frame, size, focused && styles.focused]}

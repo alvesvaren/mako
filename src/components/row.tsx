@@ -10,6 +10,8 @@ type Props = {
   items: BaseItem[] | undefined;
   variant: 'poster' | 'landscape';
   onSelect: (item: BaseItem) => void;
+  /** Any card in the row took focus. */
+  onFocus?: () => void;
   autoFocus?: boolean;
   /** Where this row lands when one of its cards takes focus. */
   snapOffset?: number;
@@ -20,7 +22,7 @@ type Props = {
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, badgeFor }: Props) {
+export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, badgeFor }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
@@ -36,6 +38,7 @@ export function Row({ title, items = [], variant, onSelect, autoFocus, snapOffse
             item={item}
             variant={variant}
             onPress={() => onSelect(item)}
+            onFocus={onFocus}
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}
             badge={badgeFor?.(item)}
