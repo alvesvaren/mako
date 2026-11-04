@@ -83,6 +83,18 @@ const userData = z.object({
   UnplayedItemCount: z.number().nullish(),
 });
 
+const trickplayInfo = z.object({
+  Width: z.number(),
+  Height: z.number(),
+  TileWidth: z.number(),
+  TileHeight: z.number(),
+  ThumbnailCount: z.number(),
+  /** Milliseconds between thumbnails. */
+  Interval: z.number(),
+});
+
+export type TrickplayInfo = z.infer<typeof trickplayInfo>;
+
 export const baseItem = z.object({
   Id: z.string(),
   Name: z.string().nullish(),
@@ -110,6 +122,8 @@ export const baseItem = z.object({
   SeriesPrimaryImageTag: z.string().nullish(),
   ProviderIds: z.record(z.string(), z.string().nullish()).nullish(),
   UserData: userData.nullish(),
+  /** Seek thumbnails by media source id, then by thumbnail width. Only on single-item responses. */
+  Trickplay: z.record(z.string(), z.record(z.string(), trickplayInfo)).nullish(),
 });
 
 export type BaseItem = z.infer<typeof baseItem>;

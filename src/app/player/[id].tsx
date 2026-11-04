@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
 import { VideoView } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, BackHandler, StyleSheet, Text, TVFocusGuideView, useTVEventHandler, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -16,6 +17,7 @@ import { useFade } from '@/hooks/motion';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries, type Segment, type SegmentType } from '@/lib/jellyfin/library';
 import { playbackQueries, type Stream } from '@/lib/jellyfin/playback';
+import { trickplayOf } from '@/lib/jellyfin/trickplay';
 import { onRemoteCommand } from '@/lib/jellyfin/remote';
 import { streamyfinQueries } from '@/lib/streamyfin';
 import { colors, space, type } from '@/theme';
@@ -25,6 +27,8 @@ const SEEK_FORWARD_S = 30;
 const OVERLAY_MS = 4000;
 /** Hide the skip prompt in a segment's last moments, when skipping would barely help. */
 const SEGMENT_TAIL_S = 1;
+/** Seek thumbnails download once playback has had the network to itself for a while. */
+const TRICKPLAY_PREFETCH_MS = 5000;
 /**
  * react-native-tvos forwards only key-up presses on Android TV unless key-down events are enabled.
  * The exception is holding an arrow: one `longLeft`/`longRight` key-down once the hold is
@@ -57,7 +61,9 @@ export default function PlayerScreen() {
   const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
   const startSeconds = Number(start ?? 0);
   const { data: item } = useQuery(libraryQueries.item(id));
-  const stream = useQuery(playbackQueries.stream(id, startSeconds));
+  // The session the player opened with is kept: a refetch would hand over a new session and
+  // remount the player mid-playback.
+  const stream = useQuery({ ...playbackQueries.stream(id, startSeconds), staleTime: Infinity });
 
   if (stream.error) return <Failure message={stream.error.message} />;
   if (!stream.data) return <Loading />;
@@ -113,6 +119,13 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     availableAudioTracks: [],
   });
   const scrub = useScrub(player, duration);
+  // Memoised so the prefetch below runs once per item, not on every render.
+  const trickplay = useMemo(() => trickplayOf(item, stream.mediaSourceId), [item, stream.mediaSourceId]);
+  useEffect(() => {
+    if (!trickplay) return;
+    const timer = setTimeout(() => Image.prefetch(trickplay.sheets, 'disk'), TRICKPLAY_PREFETCH_MS);
+    return () => clearTimeout(timer);
+  }, [trickplay]);
   const scrubbing = scrub.target != null;
   const position = scrub.target ?? currentTime;
 
@@ -274,6 +287,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
                 duration={duration}
                 segments={segments}
                 scrubbing={scrubbing}
+                trickplay={trickplay}
                 hasTVPreferredFocus
                 onFocus={() => (focusArea.current = 'timeline')}
                 onPress={togglePlay}

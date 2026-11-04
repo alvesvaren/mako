@@ -18,8 +18,10 @@ const keyOf = (stream: Stream) => stream.playSessionId ?? stream.uri;
 
 let warm: { key: string; player: VideoPlayer } | null = null;
 
+export const sourceOf = ({ uri, headers, contentType }: Stream) => ({ uri, headers, contentType });
+
 function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
-  const player = createVideoPlayer({ uri: stream.uri, headers: stream.headers, contentType: stream.contentType });
+  const player = createVideoPlayer(sourceOf(stream));
   player.timeUpdateEventInterval = 0.5;
   player.bufferOptions = buffer;
   player.seekTolerance = SEEK_TOLERANCE;

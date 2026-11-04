@@ -4,10 +4,11 @@ import type { VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
 import { reportProgress, reportStart, reportStop, type Stream } from '@/lib/jellyfin/playback';
-import { takePlayer } from '@/lib/player';
+import { sourceOf, takePlayer } from '@/lib/player';
 
 const REPORT_MS = 10_000;
-const SCRUB_COMMIT_MS = 650;
+/** A failure this soon after reopening the stream is not retried: the stream itself is broken. */
+const RECOVER_COOLDOWN_MS = 15_000;
 
 /** Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount. */
 export function usePlayer(stream: Stream, startSeconds: number) {
@@ -16,7 +17,25 @@ export function usePlayer(stream: Stream, startSeconds: number) {
     player.play();
     return () => player.release();
   }, [player]);
+  useRecovery(player, stream);
   return player;
+}
+
+/**
+ * The TV's hardware decoders occasionally die while flushing for a seek, which ExoPlayer reports as
+ * a fatal error. Reopening the stream at the same position recovers from that; a second failure
+ * shortly after is left on screen.
+ */
+function useRecovery(player: VideoPlayer, stream: Stream) {
+  const lastRecovery = useRef(0);
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status !== 'error' || Date.now() - lastRecovery.current < RECOVER_COOLDOWN_MS) return;
+    lastRecovery.current = Date.now();
+    const position = player.currentTime;
+    player.replace(sourceOf(stream));
+    player.currentTime = position;
+    player.play();
+  });
 }
 
 /**
@@ -61,7 +80,9 @@ export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startS
       // A stopped play session must not be reused: replaying would mount a player on the
       // stale stream and then remount it once the fresh one arrives.
       queryClient.removeQueries({ queryKey: ['stream', stream.itemId] });
-      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries());
+      // Refreshes resume points everywhere, but never a stream: refetching the one the next
+      // player is using would swap its session and remount it.
+      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'stream' }));
     };
   }, [stream, queryClient]);
 }
