@@ -3,10 +3,12 @@ import { router, Stack } from 'expo-router';
 import { Suspense, use, useEffect } from 'react';
 
 import { connectRemote, onRemoteCommand } from '@/lib/jellyfin/remote';
+import { syncOnlineManager } from '@/lib/network';
 import { bootstrap, useSession } from '@/lib/session';
 import { colors } from '@/theme';
 
 const booted = bootstrap();
+syncOnlineManager();
 
 const queryClient = new QueryClient({
   defaultOptions: {
