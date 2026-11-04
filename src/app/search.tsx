@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useDeferredValue, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { LoadFallback, loadState, type LoadState } from '@/components/query-state';
@@ -62,7 +62,11 @@ export default function Search() {
         />
       </View>
       {searching ? (
-        <Results library={library} seerr={seerr} />
+        // Entering the results from the field lands on the first card (or the last one focused), not
+        // on whichever card Android finds nearest below the field.
+        <TVFocusGuideView autoFocus>
+          <Results library={library} seerr={seerr} />
+        </TVFocusGuideView>
       ) : (
         <EmptyState icon="search-outline" title={t.search.hintTitle} message={seerr.connected ? t.search.hintMessageSeerr : t.search.hintMessage} fill />
       )}
