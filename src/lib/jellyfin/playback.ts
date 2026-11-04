@@ -56,6 +56,7 @@ const mediaStream = z.object({
   DisplayTitle: z.string().nullish(),
   Language: z.string().nullish(),
   Codec: z.string().nullish(),
+  ChannelLayout: z.string().nullish(),
   IsExternal: z.boolean().nullish(),
   IsForced: z.boolean().nullish(),
   DeliveryMethod: z.string().nullish(),
@@ -88,6 +89,9 @@ export type Track = {
   /** The stream's own title, such as "Signs & Songs", without the server's additions. */
   title: string | undefined;
   language: string | undefined;
+  codec: string | undefined;
+  /** Audio only: `stereo`, `5.1` and so on. */
+  channels: string | undefined;
   forced: boolean;
   /** A subtitle the player cannot show itself: a text file the app draws over the video. */
   url: string | undefined;
@@ -117,11 +121,13 @@ const switchable = ({ DeliveryMethod, DeliveryUrl, IsExternal }: MediaStream) =>
 function tracksOf(streams: MediaStream[], type: 'Audio' | 'Subtitle', server: string): Track[] {
   return streams
     .filter((stream) => stream.Type === type && (type === 'Audio' || switchable(stream)))
-    .map(({ Index, Title, DisplayTitle, Language, Codec, IsForced, DeliveryMethod, DeliveryUrl }) => ({
+    .map(({ Index, Title, DisplayTitle, Language, Codec, ChannelLayout, IsForced, DeliveryMethod, DeliveryUrl }) => ({
       index: Index,
       label: DisplayTitle ?? Title ?? Codec ?? '',
       title: Title ?? undefined,
       language: Language ?? undefined,
+      codec: Codec ?? undefined,
+      channels: ChannelLayout ?? undefined,
       forced: Boolean(IsForced),
       url: DeliveryMethod === 'External' && DeliveryUrl ? buildUrl(server, DeliveryUrl) : undefined,
     }));
