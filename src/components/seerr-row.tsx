@@ -66,18 +66,21 @@ export function SeerrSearchRow({ term }: { term: string }) {
   );
 }
 
-/** `14:32` today, otherwise `6 nov`. */
-function formatEta(eta: Date) {
-  return eta.toDateString() === new Date().toDateString()
-    ? eta.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-    : eta.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
+const MINUTE_MS = 60_000;
+
+/** `25 min`, `3 h` or `4 d`: how long until `eta`, rounded to the unit that fits a card. */
+function formatTimeLeft(eta: Date) {
+  const minutes = Math.max(1, Math.round((eta.getTime() - Date.now()) / MINUTE_MS));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
 }
 
 /** How far a requested title has come: downloading, waiting for its premiere, approval, or a release to grab. */
 function requestedCaption(media: RequestedMedia, details: SeerrDetails | undefined) {
   const download = downloadProgress(media.downloadStatus ?? []);
   if (download) {
-    const eta = download.eta && `klar ${formatEta(download.eta)}`;
+    const eta = download.eta && `${formatTimeLeft(download.eta)} kvar`;
     return { badge: 'Hämtar', progress: download.percent, subtitle: [`${download.percent} %`, eta].filter(Boolean).join(' · ') };
   }
   const upcoming = details && upcomingLabel(details);

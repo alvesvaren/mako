@@ -17,7 +17,7 @@ export type CardProps = {
   badge?: string;
   /** The current one among its siblings, such as the episode being viewed. Outlined in the accent colour. */
   selected?: boolean;
-  /** Not in the library yet, such as a requested title: faded artwork in a dashed frame. */
+  /** Not in the library yet, such as a requested title: faded artwork and title. */
   pending?: boolean;
   onPress: () => void;
   onFocus?: () => void;
@@ -41,7 +41,7 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
           }}
           onBlur={onBlur}
           hasTVPreferredFocus={hasTVPreferredFocus}
-          style={[styles.frame, size, pending && styles.pendingFrame, selected && styles.selected, focused && styles.focused]}
+          style={[styles.frame, size, selected && styles.selected, focused && styles.focused]}
         >
           {imageUri ? (
             <Image source={imageUri} style={[StyleSheet.absoluteFill, pending && styles.pendingImage]} contentFit="cover" recyclingKey={id} cachePolicy="memory-disk" transition={120} />
@@ -86,7 +86,6 @@ const styles = StyleSheet.create({
   },
   selected: { borderColor: colors.accent },
   focused: { borderColor: colors.focusRing },
-  pendingFrame: { borderStyle: 'dashed', borderColor: colors.textFaint, backgroundColor: colors.bg },
   pendingImage: { opacity: 0.35 },
   fallback: { padding: space.sm, textAlign: 'center' },
   track: { position: 'absolute', left: 6, right: 6, bottom: 6, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },

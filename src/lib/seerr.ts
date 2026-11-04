@@ -18,8 +18,20 @@ const download = z.object({ size: z.number(), sizeLeft: z.number(), estimatedCom
 
 export type Download = z.infer<typeof download>;
 
-/** Seerr's record of a title: its status and, while Radarr/Sonarr fetch it, the active downloads. */
-const mediaInfo = z.object({ status: z.number(), downloadStatus: z.array(download).nullish() });
+/** Seerr's MediaRequestStatus enum, for the statuses this app acts on. */
+const RequestStatus = { Pending: 1 } as const;
+
+const mediaRequest = z.object({ id: z.number(), status: z.number(), requestedBy: z.object({ id: z.number() }) });
+
+/** Seerr's record of a title: its status, its requests, and the active downloads while Radarr/Sonarr fetch it. */
+const mediaInfo = z.object({
+  id: z.number(),
+  status: z.number(),
+  downloadStatus: z.array(download).nullish(),
+  requests: z.array(mediaRequest).nullish(),
+});
+
+export type MediaInfo = z.infer<typeof mediaInfo>;
 
 const searchResult = z.object({
   id: z.number(),
@@ -36,7 +48,7 @@ const searchResult = z.object({
 
 export type SeerrResult = z.infer<typeof searchResult> & { mediaType: 'movie' | 'tv' };
 
-type SeerrOptions = { method?: 'GET' | 'POST'; query?: Record<string, string | number>; body?: unknown; signal?: AbortSignal };
+type SeerrOptions = { method?: 'GET' | 'POST' | 'DELETE'; query?: Record<string, string | number>; body?: unknown; signal?: AbortSignal };
 
 /** Cookies from Seerr's session are kept by the native HTTP client between calls. */
 async function seerr<S extends z.ZodType>(base: string, path: string, schema: S, { method = 'GET', query, body, signal }: SeerrOptions = {}) {
@@ -48,7 +60,8 @@ async function seerr<S extends z.ZodType>(base: string, path: string, schema: S,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) throw new HttpError(response.status, `Seerr ${path} → ${response.status}`);
-  return schema.parse(await response.json()) as z.infer<S>;
+  const text = await response.text();
+  return schema.parse(text ? JSON.parse(text) : undefined) as z.infer<S>;
 }
 
 function normalize(input: string) {
@@ -95,7 +108,15 @@ async function signIn(base: string) {
   await seerr(base, 'auth/jellyfin/quickconnect/authenticate', z.unknown(), { method: 'POST', body: { secret } });
 }
 
-const me = z.object({ id: z.number(), displayName: z.string().nullish() });
+/** Seerr's Permission flags that allow managing everyone's requests. */
+const ADMIN = 2;
+const MANAGE_REQUESTS = 16;
+
+const me = z
+  .object({ id: z.number(), displayName: z.string().nullish(), permissions: z.number() })
+  .transform(({ permissions, ...user }) => ({ ...user, canManage: (permissions & (ADMIN | MANAGE_REQUESTS)) !== 0 }));
+
+export type SeerrUser = z.infer<typeof me>;
 
 async function connect() {
   const base = await discover();
@@ -215,6 +236,23 @@ export function downloadProgress(downloads: Download[]) {
   const left = downloads.reduce((sum, { sizeLeft }) => sum + sizeLeft, 0);
   const finishes = downloads.flatMap(({ estimatedCompletionTime: eta }) => (eta ? [new Date(eta).getTime()] : []));
   return { percent: Math.round(((size - left) / size) * 100), eta: finishes.length ? new Date(Math.max(...finishes)) : undefined };
+}
+
+/**
+ * The requests on a title this user may withdraw: their own while awaiting approval, or any with the
+ * right to manage requests, as Seerr itself allows.
+ */
+export function withdrawable({ requests }: MediaInfo, user: SeerrUser) {
+  return (requests ?? []).filter(({ status, requestedBy }) => user.canManage || (requestedBy.id === user.id && status === RequestStatus.Pending));
+}
+
+/**
+ * Withdraws a title: removes it from Radarr/Sonarr if it was already sent there, so the download is not
+ * imported after all, then deletes the requests. Without the first step an approved title still arrives.
+ */
+export async function withdrawMedia(base: string, media: MediaInfo, user: SeerrUser) {
+  if (user.canManage && media.status === MediaStatus.Processing) await seerr(base, `media/${media.id}/file`, z.unknown(), { method: 'DELETE' });
+  await Promise.all(withdrawable(media, user).map(({ id }) => seerr(base, `request/${id}`, z.unknown(), { method: 'DELETE' })));
 }
 
 export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) {

@@ -2,10 +2,22 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
-import { requestMedia, seerrQueries, statusLabel, tmdbImage, upcomingLabel, type SeerrResult } from '@/lib/seerr';
+import {
+  requestMedia,
+  seerrQueries,
+  statusLabel,
+  tmdbImage,
+  upcomingLabel,
+  withdrawable,
+  withdrawMedia,
+  type MediaInfo,
+  type SeerrResult,
+  type SeerrUser,
+} from '@/lib/seerr';
 import { colors, radius, space, type } from '@/theme';
 
 const POSTER = { width: 160, height: 240 };
@@ -17,14 +29,31 @@ export default function RequestScreen() {
   const { data: connection } = useQuery(seerrQueries.connection());
   const { data: media } = useQuery(seerrQueries.details(connection?.base, params.mediaType, id));
 
+  const refresh = () => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'seerr' && queryKey[1] !== 'connection' });
   const request = useMutation({
     mutationFn: () => requestMedia(connection?.base ?? '', { mediaType: params.mediaType, id }),
-    onSuccess: () => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === 'seerr' && queryKey[1] !== 'connection' }),
+    onSuccess: refresh,
   });
+  const withdraw = useMutation({
+    mutationFn: ({ base, info, user }: { base: string; info: MediaInfo; user: SeerrUser }) => withdrawMedia(base, info, user),
+    onSuccess: async () => {
+      await refresh();
+      router.back();
+    },
+  });
+  // Withdrawing takes a second press, so a stray click on the remote cannot cancel a download.
+  const [confirming, setConfirming] = useState(false);
 
   if (!media) return <View style={styles.screen} />;
 
-  const status = media.mediaInfo ? statusLabel[media.mediaInfo.status] : undefined;
+  const info = media.mediaInfo;
+  const status = info ? statusLabel[info.status] : undefined;
+  const canWithdraw = Boolean(connection && info && withdrawable(info, connection.user).length);
+  const error = request.error ?? withdraw.error;
+  const confirmWithdraw = () => {
+    if (!confirming) return setConfirming(true);
+    if (connection && info) withdraw.mutate({ base: connection.base, info, user: connection.user });
+  };
   const year = (media.releaseDate ?? media.firstAirDate)?.slice(0, 4);
   const backdrop = tmdbImage(media.backdropPath, 'w1280');
   const poster = tmdbImage(media.posterPath, 'w780');
@@ -47,7 +76,17 @@ export default function RequestScreen() {
             {request.isSuccess ? (
               <Button icon="checkmark" label="Begärd" onPress={() => router.back()} hasTVPreferredFocus />
             ) : status ? (
-              <Button label="Tillbaka" onPress={() => router.back()} hasTVPreferredFocus />
+              <>
+                <Button label="Tillbaka" onPress={() => router.back()} hasTVPreferredFocus onFocus={() => setConfirming(false)} />
+                {canWithdraw ? (
+                  <Button
+                    icon="close"
+                    label={withdraw.isPending ? 'Drar tillbaka…' : confirming ? 'Tryck igen för att dra tillbaka' : 'Dra tillbaka'}
+                    disabled={withdraw.isPending}
+                    onPress={confirmWithdraw}
+                  />
+                ) : null}
+              </>
             ) : (
               <Button
                 icon="add"
@@ -58,7 +97,7 @@ export default function RequestScreen() {
               />
             )}
           </View>
-          {request.error ? <Text style={[type.meta, styles.error]}>{request.error.message}</Text> : null}
+          {error ? <Text style={[type.meta, styles.error]}>{error.message}</Text> : null}
         </View>
       </View>
     </View>
