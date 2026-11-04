@@ -39,12 +39,29 @@ const DEVICE_PROFILE = {
   ],
   ContainerProfiles: [],
   CodecProfiles: [],
+  // Text subtitles outside the container arrive as files the app renders itself (other text formats
+  // are converted to SRT by the server); without that the server would burn them in and transcode.
   SubtitleProfiles: [
     ...embedded(['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'pgssub']),
+    ...['srt', 'subrip', 'vtt', 'webvtt'].map((Format) => ({ Format, Method: 'External' })),
     { Format: 'dvdsub', Method: 'Encode' },
     { Format: 'dvbsub', Method: 'Encode' },
   ],
 };
+
+const mediaStream = z.object({
+  Type: z.string(),
+  Index: z.number(),
+  Title: z.string().nullish(),
+  DisplayTitle: z.string().nullish(),
+  Language: z.string().nullish(),
+  Codec: z.string().nullish(),
+  ChannelLayout: z.string().nullish(),
+  IsExternal: z.boolean().nullish(),
+  IsForced: z.boolean().nullish(),
+  DeliveryMethod: z.string().nullish(),
+  DeliveryUrl: z.string().nullish(),
+});
 
 const mediaSource = z.object({
   Id: z.string(),
@@ -52,17 +69,7 @@ const mediaSource = z.object({
   SupportsDirectStream: z.boolean(),
   TranscodingUrl: z.string().nullish(),
   Container: z.string().nullish(),
-  MediaStreams: z
-    .array(
-      z.object({
-        Type: z.string(),
-        Index: z.number(),
-        DisplayTitle: z.string().nullish(),
-        Codec: z.string().nullish(),
-        IsExternal: z.boolean().nullish(),
-      }),
-    )
-    .nullish(),
+  MediaStreams: z.array(mediaStream).nullish(),
   DefaultAudioStreamIndex: z.number().nullish(),
   DefaultSubtitleStreamIndex: z.number().nullish(),
 });
@@ -74,6 +81,22 @@ const playbackInfo = z.object({
 
 export type PlayMethod = 'DirectPlay' | 'DirectStream' | 'Transcode';
 
+/** An audio or subtitle stream as the server lists it. */
+export type Track = {
+  /** The server's stream index. */
+  index: number;
+  label: string;
+  /** The stream's own title, such as "Signs & Songs", without the server's additions. */
+  title: string | undefined;
+  language: string | undefined;
+  codec: string | undefined;
+  /** Audio only: `stereo`, `5.1` and so on. */
+  channels: string | undefined;
+  forced: boolean;
+  /** A subtitle the player cannot show itself: a text file the app draws over the video. */
+  url: string | undefined;
+};
+
 export type Stream = {
   uri: string;
   contentType: 'progressive' | 'hls';
@@ -82,23 +105,32 @@ export type Stream = {
   mediaSourceId: string;
   playSessionId: string | undefined;
   playMethod: PlayMethod;
-  tracks: { audio: EmbeddedTracks; subtitle: EmbeddedTracks };
+  /** In container order, so tracks the player shows itself line up with its own track lists. */
+  tracks: { audio: Track[]; subtitles: Track[]; defaultAudio: number | null; defaultSubtitle: number | null };
 };
 
-/**
- * The server's view of the embedded tracks of one type, in container order — the same order the
- * player lists them in. `defaultIndex` is the user's preferred track by that order, `null` for none.
- */
-export type EmbeddedTracks = { titles: string[]; defaultIndex: number | null };
+type MediaStream = z.infer<typeof mediaStream>;
 
-/** Titles of embedded streams of one type. External subtitles are not visible to the player. */
-function embeddedTracks(streams: z.infer<typeof mediaSource>['MediaStreams'], type: 'Audio' | 'Subtitle', defaultStream: number | null | undefined) {
-  const embedded = (streams ?? []).filter(({ Type, IsExternal }) => Type === type && !IsExternal);
-  const position = embedded.findIndex(({ Index }) => Index === defaultStream);
-  return {
-    titles: embedded.map(({ DisplayTitle, Codec }) => DisplayTitle ?? Codec ?? ''),
-    defaultIndex: position >= 0 ? position : null,
-  };
+/**
+ * Whether a subtitle can be shown or hidden mid-playback: the player has it in the stream, or it
+ * arrives as a file. Ones the server burns in would need a new session.
+ */
+const switchable = ({ DeliveryMethod, DeliveryUrl, IsExternal }: MediaStream) =>
+  DeliveryMethod === 'External' ? Boolean(DeliveryUrl) : DeliveryMethod === 'Embed' || (!DeliveryMethod && !IsExternal);
+
+function tracksOf(streams: MediaStream[], type: 'Audio' | 'Subtitle', server: string): Track[] {
+  return streams
+    .filter((stream) => stream.Type === type && (type === 'Audio' || switchable(stream)))
+    .map(({ Index, Title, DisplayTitle, Language, Codec, ChannelLayout, IsForced, DeliveryMethod, DeliveryUrl }) => ({
+      index: Index,
+      label: DisplayTitle ?? Title ?? Codec ?? '',
+      title: Title ?? undefined,
+      language: Language ?? undefined,
+      codec: Codec ?? undefined,
+      channels: ChannelLayout ?? undefined,
+      forced: Boolean(IsForced),
+      url: DeliveryMethod === 'External' && DeliveryUrl ? buildUrl(server, DeliveryUrl) : undefined,
+    }));
 }
 
 /** Negotiates a stream with the server, preferring direct play. */
@@ -128,8 +160,10 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
     mediaSourceId: source.Id,
     playSessionId: PlaySessionId ?? undefined,
     tracks: {
-      audio: embeddedTracks(source.MediaStreams, 'Audio', source.DefaultAudioStreamIndex),
-      subtitle: embeddedTracks(source.MediaStreams, 'Subtitle', source.DefaultSubtitleStreamIndex),
+      audio: tracksOf(source.MediaStreams ?? [], 'Audio', server),
+      subtitles: tracksOf(source.MediaStreams ?? [], 'Subtitle', server),
+      defaultAudio: source.DefaultAudioStreamIndex ?? null,
+      defaultSubtitle: source.DefaultSubtitleStreamIndex ?? null,
     },
   };
 

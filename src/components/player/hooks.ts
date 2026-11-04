@@ -1,13 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEventListener } from 'expo';
-import type { VideoPlayer } from 'expo-video';
+import type { AudioTrack, SubtitleTrack, VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
-import { reportProgress, reportStart, reportStop, type Stream } from '@/lib/jellyfin/playback';
-import { takePlayer } from '@/lib/player';
+import { reportProgress, reportStart, reportStop, type Stream, type Track } from '@/lib/jellyfin/playback';
+import { sourceOf, takePlayer } from '@/lib/player';
+import { recall, remember, trackMemoryQueries, type Remembered } from '@/lib/track-memory';
 
 const REPORT_MS = 10_000;
-const SCRUB_COMMIT_MS = 650;
+/** A failure this soon after reopening the stream is not retried: the stream itself is broken. */
+const RECOVER_COOLDOWN_MS = 15_000;
 
 /** Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount. */
 export function usePlayer(stream: Stream, startSeconds: number) {
@@ -16,29 +18,98 @@ export function usePlayer(stream: Stream, startSeconds: number) {
     player.play();
     return () => player.release();
   }, [player]);
+  useRecovery(player, stream);
   return player;
 }
 
 /**
- * Selects the user's preferred audio and subtitle tracks as decided by the server. Only applied
- * when the player and server agree on the track count, since tracks are matched by position.
+ * The TV's hardware decoders occasionally die while flushing for a seek, which ExoPlayer reports as
+ * a fatal error. Reopening the stream at the same position recovers from that; a second failure
+ * shortly after is left on screen.
  */
-export function useDefaultTracks(player: VideoPlayer, { tracks }: Stream) {
-  const apply = () => {
-    const { availableAudioTracks: audio, availableSubtitleTracks: subtitles } = player;
-    if (tracks.audio.defaultIndex != null && audio.length === tracks.audio.titles.length) {
-      player.audioTrack = audio[tracks.audio.defaultIndex];
-    }
-    if (subtitles.length === tracks.subtitle.titles.length) {
-      player.subtitleTrack = tracks.subtitle.defaultIndex == null ? null : subtitles[tracks.subtitle.defaultIndex];
-    }
+function useRecovery(player: VideoPlayer, stream: Stream) {
+  const lastRecovery = useRef(0);
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status !== 'error' || Date.now() - lastRecovery.current < RECOVER_COOLDOWN_MS) return;
+    lastRecovery.current = Date.now();
+    const position = player.currentTime;
+    player.replace(sourceOf(stream));
+    player.currentTime = position;
+    player.play();
+  });
+}
+
+/** Chosen tracks by server stream index; a subtitle of `null` is off. */
+type Selection = { audio: number | null; subtitle: number | null };
+
+type PlayerTrack = AudioTrack | SubtitleTrack;
+
+/**
+ * The player's track for a server track. The player lists the same tracks in the same order, so
+ * they pair up by position; when the lists differ (a transcode, a track the player dropped) the
+ * language decides.
+ */
+function playerTrackFor<T extends PlayerTrack>(track: Track, shown: Track[], available: T[]) {
+  if (available.length === shown.length) return available[shown.findIndex(({ index }) => index === track.index)];
+  return available.find(({ language }) => language && language === track.language);
+}
+
+/** The series' remembered tracks where this file has a match, otherwise the server's defaults. */
+function initialSelection({ audio, subtitles, defaultAudio, defaultSubtitle }: Stream['tracks'], memory: Remembered | undefined): Selection {
+  const recalledAudio = memory?.audio && recall(memory.audio, audio);
+  const recalledSubtitle = memory?.subtitle && recall(memory.subtitle, subtitles);
+  return {
+    audio: recalledAudio?.index ?? defaultAudio,
+    subtitle: memory?.subtitle === null ? null : (recalledSubtitle?.index ?? defaultSubtitle),
   };
+}
+
+/**
+ * Audio and subtitle selection. Starts with what was last chosen for the series, else the server's
+ * defaults; choices made here are remembered for the series' next episodes. Subtitles the player
+ * cannot show itself are returned as `overlay` for the app to draw.
+ *
+ * `seriesId` is `null` for anything but an episode and `undefined` while the item is loading.
+ */
+export function useTracks(player: VideoPlayer, { tracks }: Stream, seriesId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const memory = useQuery({ ...trackMemoryQueries.series(seriesId ?? ''), enabled: Boolean(seriesId) });
+  const [chosen, setChosen] = useState<Selection>();
+  const settled = seriesId === null || memory.isFetched;
+  const selection = chosen ?? (settled ? initialSelection(tracks, memory.data) : undefined);
+
+  const apply = () => {
+    if (!selection) return;
+    const audio = tracks.audio.find(({ index }) => index === selection.audio);
+    const audioTrack = audio && playerTrackFor(audio, tracks.audio, player.availableAudioTracks);
+    if (audioTrack) player.audioTrack = audioTrack;
+    const subtitle = tracks.subtitles.find(({ index }) => index === selection.subtitle);
+    const inPlayer = tracks.subtitles.filter(({ url }) => !url);
+    player.subtitleTrack = subtitle && !subtitle.url ? (playerTrackFor(subtitle, inPlayer, player.availableSubtitleTracks) ?? null) : null;
+  };
+  // Again on every load: reopening the stream after a decoder failure resets the player's tracks.
   useEventListener(player, 'sourceLoad', apply);
-  // A preloaded player may have finished loading before this screen subscribed.
+  // A preloaded player may have loaded before this subscribed; a new choice applies at once.
   useEffect(() => {
     if (player.status === 'readyToPlay') apply();
-  }, [player]);
+  }, [player, selection?.audio, selection?.subtitle]);
+
+  const select = (kind: 'audio' | 'subtitle', track: Track | null) => {
+    setChosen({ audio: selection?.audio ?? null, subtitle: selection?.subtitle ?? null, [kind]: track?.index ?? null });
+    if (!seriesId) return;
+    remember(seriesId, kind, track).then((updated) => queryClient.setQueryData(trackMemoryQueries.series(seriesId).queryKey, updated));
+  };
+
+  return {
+    audio: tracks.audio,
+    subtitles: tracks.subtitles,
+    selection,
+    select,
+    overlay: tracks.subtitles.find(({ index }) => index === selection?.subtitle)?.url,
+  };
 }
+
+export type Tracks = ReturnType<typeof useTracks>;
 
 /** Keeps the server's view of this session current, including pauses for the dashboard. */
 export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startSeconds: number) {
@@ -61,33 +132,115 @@ export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startS
       // A stopped play session must not be reused: replaying would mount a player on the
       // stale stream and then remount it once the fresh one arrives.
       queryClient.removeQueries({ queryKey: ['stream', stream.itemId] });
-      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries());
+      // Refreshes resume points everywhere, but never a stream: refetching the one the next
+      // player is using would swap its session and remount it.
+      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'stream' }));
     };
   }, [stream, queryClient]);
 }
 
+/** A burst of presses ends once none has come for this long; then the last target is sought. */
+const BURST_MS = 400;
+/** Holding a direction moves the target every tick, starting at duration / HOLD_STEPS per tick… */
+const HOLD_TICK_MS = 100;
+const HOLD_STEPS = 200;
+const HOLD_MIN_STEP_S = 5;
+/** …and speeding up to this many times that over HOLD_RAMP_MS. */
+const HOLD_MAX_SPEEDUP = 3;
+const HOLD_RAMP_MS = 2000;
+/** The player counts as arrived once it reports a time this close to the target (seeks snap to keyframes). */
+const ARRIVED_S = 7;
+/** Stop waiting for the player to report the new position after this long. */
+const ARRIVE_TIMEOUT_MS = 2500;
+
 /**
- * Collects repeated seek presses into one target and seeks once the presses stop,
- * so holding right does not restart buffering on every step.
+ * Seeking by remote. A single press seeks at once; further presses in quick succession only move
+ * the target and are sought together when they stop, so tapping does not restart buffering each
+ * time. Holding a direction (`startHold`/`endHold`) sweeps the target, faster the longer it is held,
+ * and seeks on release. The target stays on screen until the player reports being there, so the
+ * timeline never flashes back to the old position.
  */
 export function useScrub(player: VideoPlayer, duration: number) {
   const [target, setTarget] = useState<number | null>(null);
-  const pending = useRef<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const shown = useRef<number | null>(null);
+  /** Position of the last seek, until the player reports it. */
+  const sought = useRef<number | null>(null);
+  const bursting = useRef(false);
+  const holding = useRef(false);
+  const burstTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const arriveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const holdTimer = useRef<ReturnType<typeof setInterval>>(undefined);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(burstTimer.current);
+      clearTimeout(arriveTimer.current);
+      clearInterval(holdTimer.current);
+    },
+    [],
+  );
 
-  const by = (seconds: number) => {
-    const next = Math.max(0, Math.min(duration || Infinity, (pending.current ?? player.currentTime) + seconds));
-    pending.current = next;
-    setTarget(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      player.currentTime = next;
-      pending.current = null;
-      setTarget(null);
-    }, SCRUB_COMMIT_MS);
+  const show = (value: number | null) => {
+    shown.current = value;
+    setTarget(value);
   };
 
-  return { target, by };
+  const arrived = () => {
+    clearTimeout(arriveTimer.current);
+    sought.current = null;
+    if (!bursting.current && !holding.current) show(null);
+  };
+
+  const seek = (to: number) => {
+    player.currentTime = to;
+    sought.current = to;
+    clearTimeout(arriveTimer.current);
+    arriveTimer.current = setTimeout(arrived, ARRIVE_TIMEOUT_MS);
+  };
+
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (sought.current != null && !bursting.current && !holding.current && Math.abs(currentTime - sought.current) < ARRIVED_S) arrived();
+  });
+
+  const move = (seconds: number) => {
+    const from = shown.current ?? player.currentTime;
+    const next = Math.max(0, Math.min(duration || Infinity, from + seconds));
+    show(next);
+    return next;
+  };
+
+  const by = (seconds: number) => {
+    if (holding.current) return;
+    const next = move(seconds);
+    if (!bursting.current) seek(next);
+    bursting.current = true;
+    clearTimeout(burstTimer.current);
+    burstTimer.current = setTimeout(() => {
+      bursting.current = false;
+      if (shown.current != null && shown.current !== sought.current) seek(shown.current);
+      else if (sought.current == null) show(null);
+    }, BURST_MS);
+  };
+
+  const startHold = (direction: 1 | -1) => {
+    if (holding.current) return;
+    holding.current = true;
+    bursting.current = false;
+    clearTimeout(burstTimer.current);
+    const began = Date.now();
+    const step = Math.max(HOLD_MIN_STEP_S, (duration || 0) / HOLD_STEPS) * direction;
+    move(step);
+    holdTimer.current = setInterval(() => {
+      move(step * Math.min(HOLD_MAX_SPEEDUP, 1 + (Date.now() - began) / HOLD_RAMP_MS));
+    }, HOLD_TICK_MS);
+  };
+
+  const endHold = () => {
+    if (!holding.current) return;
+    holding.current = false;
+    clearInterval(holdTimer.current);
+    if (shown.current != null) seek(shown.current);
+  };
+
+  return { target, by, startHold, endHold };
 }

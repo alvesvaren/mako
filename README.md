@@ -5,6 +5,7 @@ Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.
 - Sign-in is Quick Connect only; the server address is typed once.
 - Seerr is found automatically (Streamyfin plugin config → manual address in Settings → Jellyfin host on :5055) and signed in without a password by approving a Seerr-initiated Quick Connect request with the app's own Jellyfin token.
 - ASS/SSA subtitles are rendered by libass through [ass-media](https://github.com/peerless2012/libass-android), the same setup as the Fladder client. expo-video is patched (`patches/expo-video@58.0.13.patch`) to build its ExoPlayer and MKV extractor with it, and is built from source (`expo.autolinking.android.buildFromSource` in `package.json`) because SDK 58 otherwise links a prebuilt AAR that ignores the patch.
+- Titles requested in Seerr but not yet in the library (awaiting approval, downloading, or unreleased) show up as *Snart tillgängligt* at the bottom of the home screen, with the premiere or next episode's air date when TMDB has one.
 - The device profile in `src/lib/jellyfin/playback.ts` targets MediaTek TV SoCs (HEVC/AV1/VP9/Dolby Vision, AC3/EAC3/DTS), so most files direct-play.
 
 ## Develop
@@ -24,6 +25,10 @@ Fast refresh remounts the player and can leave a stale ExoPlayer behind; force-s
 cd android && EXPO_TV=1 NODE_ENV=production ./gradlew app:assembleRelease -PreactNativeArchitectures=armeabi-v7a
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
+
+### CI builds
+
+`.github/workflows/android-apk.yml` builds the same release APK (`armeabi-v7a`, signed with the template debug key) on every push to `main`, on pull requests, and on demand. Download it from the run's *Artifacts*.
 
 ### ADB under WSL
 

@@ -3,40 +3,48 @@ import { useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
+import { Image } from 'expo-image';
 import { VideoView } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, BackHandler, StyleSheet, Text, TVFocusGuideView, useTVEventHandler, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { ControlBar } from '@/components/player/control-bar';
-import { useDefaultTracks, usePlaybackReporting, usePlayer, useScrub } from '@/components/player/hooks';
+import { usePlaybackReporting, usePlayer, useScrub, useTracks } from '@/components/player/hooks';
+import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { Timeline, type TimelineRef } from '@/components/player/timeline';
 import { TrackMenu } from '@/components/player/track-menu';
 import { useFade } from '@/hooks/motion';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries, type Segment, type SegmentType } from '@/lib/jellyfin/library';
 import { playbackQueries, type Stream } from '@/lib/jellyfin/playback';
+import { trickplayOf } from '@/lib/jellyfin/trickplay';
 import { onRemoteCommand } from '@/lib/jellyfin/remote';
 import { streamyfinQueries } from '@/lib/streamyfin';
 import { colors, space, type } from '@/theme';
 
 const SEEK_BACK_S = 10;
 const SEEK_FORWARD_S = 30;
-const SEEK_LONG_S = 60;
 const OVERLAY_MS = 4000;
 /** Hide the skip prompt in a segment's last moments, when skipping would barely help. */
 const SEGMENT_TAIL_S = 1;
-/** react-native-tvos forwards only key-up presses on Android TV unless key-down events are enabled. */
+/** Seek thumbnails download once playback has had the network to itself for a while. */
+const TRICKPLAY_PREFETCH_MS = 5000;
+/**
+ * react-native-tvos forwards only key-up presses on Android TV unless key-down events are enabled.
+ * The exception is holding an arrow: one `longLeft`/`longRight` key-down once the hold is
+ * recognised, then the same event as key-up on release.
+ */
 const KEY_DOWN = '0';
 
 const SEEK_KEYS: Record<string, number> = {
   left: -SEEK_BACK_S,
   rewind: -SEEK_BACK_S,
-  longLeft: -SEEK_LONG_S,
   right: SEEK_FORWARD_S,
   fastForward: SEEK_FORWARD_S,
-  longRight: SEEK_LONG_S,
 };
+
+const HOLD_KEYS: Record<string, 1 | -1> = { longLeft: -1, longRight: 1 };
 
 const SKIP_LABELS: Record<SegmentType, string> = {
   Intro: 'Hoppa över intro',
@@ -54,7 +62,9 @@ export default function PlayerScreen() {
   const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
   const startSeconds = Number(start ?? 0);
   const { data: item } = useQuery(libraryQueries.item(id));
-  const stream = useQuery(playbackQueries.stream(id, startSeconds));
+  // The session the player opened with is kept: a refetch would hand over a new session and
+  // remount the player mid-playback.
+  const stream = useQuery({ ...playbackQueries.stream(id, startSeconds), staleTime: Infinity });
 
   if (stream.error) return <Failure message={stream.error.message} />;
   if (!stream.data) return <Loading />;
@@ -85,7 +95,8 @@ function playEpisode(episode: BaseItem) {
 function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: number; item: BaseItem | undefined }) {
   const player = usePlayer(stream, startSeconds);
   usePlaybackReporting(player, stream, startSeconds);
-  useDefaultTracks(player, stream);
+  // Unknown until the item loads; null for anything but an episode.
+  const tracks = useTracks(player, stream, item ? (item.SeriesId ?? null) : undefined);
 
   const isEpisode = item?.Type === 'Episode' && Boolean(item.SeriesId);
   const { data: adjacent } = useQuery({ ...libraryQueries.adjacentEpisodes(item?.SeriesId ?? '', stream.itemId), enabled: isEpisode });
@@ -110,6 +121,13 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     availableAudioTracks: [],
   });
   const scrub = useScrub(player, duration);
+  // Memoised so the prefetch below runs once per item, not on every render.
+  const trickplay = useMemo(() => trickplayOf(item, stream.mediaSourceId), [item, stream.mediaSourceId]);
+  useEffect(() => {
+    if (!trickplay) return;
+    const timer = setTimeout(() => Image.prefetch(trickplay.sheets, 'disk'), TRICKPLAY_PREFETCH_MS);
+    return () => clearTimeout(timer);
+  }, [trickplay]);
   const scrubbing = scrub.target != null;
   const position = scrub.target ?? currentTime;
 
@@ -190,7 +208,17 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   });
 
   useTVEventHandler((event) => {
-    if (String(event.eventKeyAction) === KEY_DOWN || menuOpen) return;
+    const keyDown = String(event.eventKeyAction) === KEY_DOWN;
+    const hold = HOLD_KEYS[event.eventType];
+    // Released wherever focus went, so a sweep never keeps running.
+    if (hold && !keyDown) scrub.endHold();
+    if (menuOpen) return;
+    if (hold) {
+      poke();
+      if (keyDown && focusArea.current === 'timeline') scrub.startHold(hold);
+      return;
+    }
+    if (keyDown) return;
     poke();
     if (event.eventType === 'playPause') return togglePlay();
     const seek = SEEK_KEYS[event.eventType];
@@ -229,6 +257,8 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     <View style={styles.screen}>
       <VideoView player={player} nativeControls={false} contentFit="contain" style={StyleSheet.absoluteFill} />
 
+      {tracks.overlay ? <SubtitleOverlay player={player} url={tracks.overlay} raised={chrome.mounted} /> : null}
+
       {status === 'loading' ? (
         <View style={[StyleSheet.absoluteFill, styles.center, styles.transparent]}>
           <ActivityIndicator size="large" color={colors.accent} />
@@ -261,6 +291,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
                 duration={duration}
                 segments={segments}
                 scrubbing={scrubbing}
+                trickplay={trickplay}
                 hasTVPreferredFocus
                 onFocus={() => (focusArea.current = 'timeline')}
                 onPress={togglePlay}
@@ -290,7 +321,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
         ) : null}
       </TVFocusGuideView>
 
-      {menuOpen ? <TrackMenu player={player} tracks={stream.tracks} onClose={closeMenu} /> : null}
+      {menuOpen ? <TrackMenu tracks={tracks} onClose={closeMenu} /> : null}
     </View>
   );
 }

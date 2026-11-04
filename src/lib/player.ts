@@ -7,14 +7,24 @@ const PLAYING_BUFFER: BufferOptions = { minBufferForPlayback: 0.5, preferredForw
 /** A preloaded player only needs enough to start instantly, sparing the TV's memory and network. */
 const WARM_BUFFER: BufferOptions = { minBufferForPlayback: 0.5, preferredForwardBufferDuration: 4 };
 
+/**
+ * Seeks may land on the nearest keyframe within this window instead of decoding up to the exact
+ * frame, which with long-GOP HEVC on the TV takes seconds. Applies to direct play; HLS segments
+ * already start on keyframes.
+ */
+const SEEK_TOLERANCE = { toleranceBefore: 3, toleranceAfter: 3 };
+
 const keyOf = (stream: Stream) => stream.playSessionId ?? stream.uri;
 
 let warm: { key: string; player: VideoPlayer } | null = null;
 
+export const sourceOf = ({ uri, headers, contentType }: Stream) => ({ uri, headers, contentType });
+
 function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
-  const player = createVideoPlayer({ uri: stream.uri, headers: stream.headers, contentType: stream.contentType });
+  const player = createVideoPlayer(sourceOf(stream));
   player.timeUpdateEventInterval = 0.5;
   player.bufferOptions = buffer;
+  player.seekTolerance = SEEK_TOLERANCE;
   player.currentTime = startSeconds;
   return player;
 }
