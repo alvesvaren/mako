@@ -26,8 +26,6 @@ export default function RequestScreen() {
 
   const status = media.mediaInfo ? statusLabel[media.mediaInfo.status] : undefined;
   const year = (media.releaseDate ?? media.firstAirDate)?.slice(0, 4);
-  // A premiere or next episode still ahead; otherwise this is just the year again.
-  const expected = upcomingLabel(media);
   const backdrop = tmdbImage(media.backdropPath, 'w1280');
   const poster = tmdbImage(media.posterPath, 'w780');
 
@@ -39,7 +37,7 @@ export default function RequestScreen() {
         {poster ? <Image source={poster} style={[POSTER, styles.poster]} contentFit="cover" /> : null}
         <View style={styles.info}>
           <Text style={type.hero}>{media.title ?? media.name}</Text>
-          <Text style={type.meta}>{[year, params.mediaType === 'tv' ? 'Serie' : 'Film', status, expected !== year && expected].filter(Boolean).join('  ·  ')}</Text>
+          <Text style={type.meta}>{[year, params.mediaType === 'tv' ? 'Serie' : 'Film', status, upcomingLabel(media)].filter(Boolean).join('  ·  ')}</Text>
           {media.overview ? (
             <Text style={[type.body, styles.overview]} numberOfLines={6}>
               {media.overview}

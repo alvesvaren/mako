@@ -119,7 +119,7 @@ const details = searchResult.omit({ mediaType: true }).extend({
 export type SeerrDetails = z.infer<typeof details> & { mediaType: SeerrResult['mediaType'] };
 
 const requestPage = z.object({
-  results: z.array(z.object({ media: z.object({ tmdbId: z.number(), mediaType: z.string() }) })),
+  results: z.array(z.object({ media: z.object({ tmdbId: z.number(), mediaType: z.enum(['movie', 'tv']) }) })),
 });
 
 const UPCOMING_LIMIT = 20;
@@ -134,11 +134,7 @@ async function fetchUpcoming(base: string, signal: AbortSignal): Promise<SeerrDe
     query: { take: UPCOMING_LIMIT * 2, skip: 0, filter: 'unavailable', sort: 'added' },
     signal,
   });
-  const unique = new Map<string, { mediaType: SeerrResult['mediaType']; tmdbId: number }>();
-  for (const { media } of results) {
-    if (media.mediaType !== 'movie' && media.mediaType !== 'tv') continue;
-    unique.set(`${media.mediaType}-${media.tmdbId}`, { mediaType: media.mediaType, tmdbId: media.tmdbId });
-  }
+  const unique = new Map(results.map(({ media }) => [`${media.mediaType}-${media.tmdbId}`, media]));
   const settled = await Promise.allSettled(
     [...unique.values()]
       .slice(0, UPCOMING_LIMIT)
@@ -188,26 +184,22 @@ export const statusLabel: Partial<Record<number, string>> = {
   [MediaStatus.Available]: 'Finns',
 };
 
-const today = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
+/** Whether a TMDB `YYYY-MM-DD` date is today or later, in local time. */
+const notPast = (date: string) => new Date(`${date.slice(0, 10)}T23:59:59`).getTime() >= Date.now();
 
-/** `14 nov`, with the year only when it is not this year. Dates are TMDB's `YYYY-MM-DD`. */
+/** `14 nov`, with the year only when it is not this year. */
 function formatDay(date: string) {
   const parsed = new Date(`${date.slice(0, 10)}T12:00:00`);
   const sameYear = parsed.getFullYear() === new Date().getFullYear();
   return parsed.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-/** When a requested title can be expected: the next episode's or the premiere's date while still ahead, else the year. */
-export function upcomingLabel(media: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
-  const now = today();
-  const next = media.nextEpisodeToAir;
-  if (next?.airDate && next.airDate >= now) return `S${next.seasonNumber}E${next.episodeNumber} ${formatDay(next.airDate)}`;
-  const release = media.releaseDate ?? media.firstAirDate;
-  if (release && release > now) return `Premiär ${formatDay(release)}`;
-  return release?.slice(0, 4);
+/** When a requested title can be expected: the next episode's or the premiere's date, while not yet past. */
+export function upcomingLabel({ nextEpisodeToAir: next, releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
+  if (next?.airDate && notPast(next.airDate)) return `S${next.seasonNumber}E${next.episodeNumber} ${formatDay(next.airDate)}`;
+  const release = releaseDate ?? firstAirDate;
+  if (release && notPast(release)) return `Premiär ${formatDay(release)}`;
+  return undefined;
 }
 
 export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) {

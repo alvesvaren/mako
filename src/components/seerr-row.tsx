@@ -61,7 +61,7 @@ export function SeerrSearchRow({ term }: { term: string }) {
 export function SeerrUpcomingRow() {
   const { data: connection } = useQuery(seerrQueries.connection());
   const { data: upcoming = [] } = useQuery(seerrQueries.upcoming(connection?.base));
-  return <SeerrRow title="Snart tillgängligt" items={upcoming} subtitleFor={upcomingLabel} />;
+  return <SeerrRow title="Snart tillgängligt" items={upcoming} subtitleFor={(item) => upcomingLabel(item) ?? yearOf(item)} />;
 }
 
 const styles = StyleSheet.create({

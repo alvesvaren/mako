@@ -23,8 +23,7 @@ export type CardProps = {
 };
 
 export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
-  const focus = useFocusScale();
-  const { focused, scale, onBlur } = focus;
+  const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
   const size = cardSize[variant];
 
   return (
@@ -33,7 +32,7 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
         <Pressable
           onPress={onPress}
           onFocus={() => {
-            focus.onFocus();
+            focusScale();
             onFocus?.();
           }}
           onBlur={onBlur}
