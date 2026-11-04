@@ -8,6 +8,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { LoadingState } from '@/components/loading-state';
+import { RequestSeasonsButton } from '@/components/request-seasons-button';
 import { Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { t } from '@/i18n';
@@ -234,6 +235,7 @@ function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsPr
         hasTVPreferredFocus={autoFocus}
         onFocus={onFocus}
       />
+      <RequestSeasonsButton tmdbId={series.ProviderIds?.Tmdb} onFocus={onFocus} />
     </View>
   );
 }
