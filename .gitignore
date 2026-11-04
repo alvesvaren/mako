@@ -3,6 +3,7 @@ node_modules/
 dist/
 /ios/
 /android/
+modules/*/android/build/
 npm-debug.*
 *.jks
 *.p8

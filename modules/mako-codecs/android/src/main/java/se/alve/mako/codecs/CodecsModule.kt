@@ -106,7 +106,7 @@ class CodecsModule : Module() {
 
       val display = (context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
       @Suppress("DEPRECATION")
-      val hdr = display?.hdrCapabilities?.supportedHdrTypes?.mapNotNull {
+      val hdr = display?.hdrCapabilities?.supportedHdrTypes?.toList()?.mapNotNull {
         when (it) {
           Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "DOVI"
           Display.HdrCapabilities.HDR_TYPE_HDR10 -> "HDR10"
