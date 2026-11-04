@@ -15,9 +15,11 @@ type Props = {
   onEndReached?: () => void;
   header?: React.ReactElement;
   footer?: React.ReactElement;
+  /** Fills the space below the header while there are no cells: a load, an error or an empty state. */
+  empty?: React.ReactElement;
 };
 
-export function PosterGrid({ items, trailing = [], onSelect, onEndReached, header, footer }: Props) {
+export function PosterGrid({ items, trailing = [], onSelect, onEndReached, header, footer, empty }: Props) {
   const { width } = useWindowDimensions();
   const columns = Math.max(1, Math.floor((width - space.gutter * 2 + space.md) / (cardSize.poster.width + space.md)));
 
@@ -32,6 +34,7 @@ export function PosterGrid({ items, trailing = [], onSelect, onEndReached, heade
       }
       ListHeaderComponent={header}
       ListFooterComponent={footer}
+      ListEmptyComponent={empty}
       columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}
       contentContainerStyle={styles.content}
       snapToAlignment="item"
@@ -46,6 +49,7 @@ export function PosterGrid({ items, trailing = [], onSelect, onEndReached, heade
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: space.gutter, paddingTop: space.lg, paddingBottom: space.xl },
+  // Grows to the screen's height so an empty state can center in what the header leaves.
+  content: { flexGrow: 1, paddingHorizontal: space.gutter, paddingTop: space.lg, paddingBottom: space.xl },
   gridRow: { gap: space.md, marginBottom: space.lg },
 });

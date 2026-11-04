@@ -5,9 +5,14 @@ import { BackHandler, ScrollView, StyleSheet, TVFocusGuideView, View } from 'rea
 
 import { Button, type IconName } from '@/components/button';
 import { LibraryGrid } from '@/components/library-grid';
+import { LoadFallback, loadState } from '@/components/query-state';
 import { Row } from '@/components/row';
+import { EmptyState } from '@/components/state-view';
+import { StatusPill } from '@/components/status-pill';
+import { t } from '@/i18n';
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries } from '@/lib/jellyfin/library';
+import { useOnline } from '@/lib/network';
 import { useSession } from '@/lib/session';
 import { colors, motion, space } from '@/theme';
 
@@ -71,7 +76,7 @@ type TabsProps = {
 function Tabs({ views, shown, onShow, focusShown }: TabsProps) {
   return (
     <TVFocusGuideView autoFocus style={styles.tabs} scrollSnapOffset={space.lg}>
-      <Button icon="home-outline" label="Hem" selected={!shown} onPress={() => onShow(undefined)} hasTVPreferredFocus={focusShown && !shown} />
+      <Button icon="home-outline" label={t.home.homeTab} selected={!shown} onPress={() => onShow(undefined)} hasTVPreferredFocus={focusShown && !shown} />
       {views.map(({ Id, Name, CollectionType }) => (
         <Button
           key={Id}
@@ -90,32 +95,54 @@ function Tabs({ views, shown, onShow, focusShown }: TabsProps) {
 }
 
 function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus: boolean }) {
+  const online = useOnline();
   const views = useQuery(libraryQueries.views());
   const resume = useQuery(libraryQueries.resume());
   const nextUp = useQuery(libraryQueries.nextUp());
   const latest = useQueries({ queries: (views.data ?? []).map(({ Id }) => libraryQueries.latest(Id)) });
 
+  const queries = [views, resume, nextUp, ...latest];
+  const hasContent = [resume, nextUp, ...latest].some(({ data }) => data?.length);
+  const state = loadState(queries, hasContent);
+  // Rows from an earlier load stay up when a refresh fails; the pill says they may be out of date.
+  // Offline has its own pill, and queries pause rather than fail then.
+  const stale = hasContent && online && queries.some(({ isError }) => isError);
+
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      snapToAlignment="item"
-      scrollAnimationDuration={motion.scroll}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={styles.header}>{header}</View>
-      <Row title="Fortsätt titta" items={resume.data} variant="landscape" onSelect={openItem} autoFocus={autoFocus} />
-      <Row title="Nästa avsnitt" items={nextUp.data} variant="landscape" onSelect={openItem} />
-      {views.data?.map((view, index) => (
-        <Row key={view.Id} title={`Nytt i ${view.Name}`} items={latest[index]?.data} variant="poster" onSelect={openItem} />
-      ))}
-    </ScrollView>
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[styles.content, !hasContent && styles.grow]}
+        snapToAlignment="item"
+        scrollAnimationDuration={motion.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>{header}</View>
+        <Row title={t.home.continueWatching} items={resume.data} variant="landscape" onSelect={openItem} autoFocus={autoFocus} />
+        <Row title={t.home.nextUp} items={nextUp.data} variant="landscape" onSelect={openItem} />
+        {views.data?.map((view, index) => (
+          <Row key={view.Id} title={t.home.newIn(view.Name ?? '')} items={latest[index]?.data} variant="poster" onSelect={openItem} />
+        ))}
+        <LoadFallback state={state} empty={<HomeEmpty hasLibraries={Boolean(views.data?.length)} />} />
+      </ScrollView>
+      <StatusPill icon="refresh-outline" label={t.home.staleNotice} visible={stale} />
+    </View>
+  );
+}
+
+/** Nothing to watch: either the account sees no movie or series library, or they are all empty. */
+function HomeEmpty({ hasLibraries }: { hasLibraries: boolean }) {
+  return hasLibraries ? (
+    <EmptyState icon="film-outline" title={t.home.emptyTitle} message={t.home.emptyMessage} fill />
+  ) : (
+    <EmptyState icon="albums-outline" title={t.home.noLibrariesTitle} message={t.home.noLibrariesMessage} fill />
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { paddingTop: space.lg, paddingBottom: space.xl * 4 },
+  // Lets an empty or error state center in the space below the tabs.
+  grow: { flexGrow: 1, paddingBottom: space.xl },
   // The library grid pads its header itself.
   header: { paddingHorizontal: space.gutter },
   tabs: { flexDirection: 'row', gap: space.sm, marginBottom: space.lg },
