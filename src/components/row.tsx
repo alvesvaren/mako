@@ -17,12 +17,13 @@ type Props = {
   snapOffset?: number;
   /** Starts scrolled to this card. */
   initialIndex?: number;
-  badgeFor?: (item: BaseItem) => string | undefined;
+  /** The card drawn as the current one. */
+  selectedId?: string;
 };
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, badgeFor }: Props) {
+export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
@@ -41,7 +42,7 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
             onFocus={onFocus}
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}
-            badge={badgeFor?.(item)}
+            selected={item.Id === selectedId}
           />
         )}
         initialScrollIndex={initialIndex}

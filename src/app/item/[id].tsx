@@ -105,6 +105,10 @@ function Backdrop({ uri }: { uri: string | undefined }) {
 
 function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }) {
   const logo = logoUrl(item, LOGO);
+  // One episode list for a series and its episodes, so picking an episode swaps the page in place.
+  // Kept from the first item: an episode's SeriesId can differ from the id of the series it was picked
+  // from, and a new id would reload the seasons and drop focus from the list.
+  const [seriesId] = useState(item.Type === 'Series' ? item.Id : (item.SeriesId ?? undefined));
   // True while focus is in the season tabs or episode list rather than on the play buttons.
   const [browsing, setBrowsing] = useState(!autoFocus);
   const browse = () => setBrowsing(true);
@@ -140,11 +144,13 @@ function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }
             <PlayActions item={item} autoFocus={autoFocus} warm={!browsing} onFocus={stopBrowsing} />
           )}
         </View>
-        {item.Type === 'Series' ? (
-          <Seasons seriesId={item.Id} onFocus={browse} onSelect={(episode) => router.push({ pathname: '/item/[id]', params: { id: episode.Id } })} />
-        ) : null}
-        {item.Type === 'Episode' && item.SeriesId ? (
-          <Seasons seriesId={item.SeriesId} currentEpisode={item} onFocus={browse} onSelect={(episode) => router.setParams({ id: episode.Id })} />
+        {seriesId ? (
+          <Seasons
+            seriesId={seriesId}
+            currentEpisode={item.Type === 'Episode' ? item : undefined}
+            onFocus={browse}
+            onSelect={(episode) => router.setParams({ id: episode.Id })}
+          />
         ) : null}
       </ScrollView>
     </View>
@@ -199,7 +205,9 @@ type SeasonsProps = {
 function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) {
   const { data: seasons = [] } = useQuery(libraryQueries.seasons(seriesId));
   const [chosen, setChosen] = useState<string>();
-  const seasonId = chosen ?? currentEpisode?.SeasonId ?? seasons.find(({ UserData }) => !UserData?.Played)?.Id ?? seasons[0]?.Id;
+  // By number: an episode's SeasonId does not always match the ids Shows/Seasons returns.
+  const episodeSeason = currentEpisode && seasons.find(({ IndexNumber }) => IndexNumber === (currentEpisode.ParentIndexNumber ?? 1));
+  const seasonId = chosen ?? episodeSeason?.Id ?? seasons.find(({ UserData }) => !UserData?.Played)?.Id ?? seasons[0]?.Id;
   const { data: episodes } = useQuery({ ...libraryQueries.episodes(seriesId, seasonId ?? ''), enabled: Boolean(seasonId) });
   const currentIndex = episodes?.findIndex(({ Id }) => Id === currentEpisode?.Id) ?? -1;
 
@@ -219,7 +227,7 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
         onSelect={onSelect}
         onFocus={onFocus}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
-        badgeFor={(episode) => (episode.Id === currentEpisode?.Id ? 'Nu' : undefined)}
+        selectedId={currentEpisode?.Id}
       />
     </View>
   );
