@@ -114,7 +114,13 @@ function ItemDetails({ item, autoFocus }: { item: BaseItem; autoFocus: boolean }
     <View style={styles.screen}>
       <Backdrop uri={backdropUrl(item, BACKDROP)} />
 
-      <ScrollView contentContainerStyle={styles.content} snapToAlignment="item" scrollAnimationDuration={motion.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        snapToAlignment="item"
+        snapToItemPadding={space.lg}
+        scrollAnimationDuration={motion.scroll}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.info} scrollSnapOffset={TOP}>
           {item.Type === 'Episode' && item.SeriesName ? <Text style={type.meta}>{item.SeriesName}</Text> : null}
           {logo && item.Type !== 'Episode' ? (
@@ -198,7 +204,8 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
   const currentIndex = episodes?.findIndex(({ Id }) => Id === currentEpisode?.Id) ?? -1;
 
   return (
-    <View style={styles.seasons} scrollSnapOffset={space.xl}>
+    // Scrolls only as far as needed to show the whole block, so the details above stay in view.
+    <View style={styles.seasons} scrollSnapAlign="end">
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTabs}>
         {seasons.map((season) => (
           <Button key={season.Id} label={season.Name ?? ''} selected={season.Id === seasonId} onPress={() => setChosen(season.Id)} onFocus={onFocus} />
@@ -211,7 +218,6 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
         variant="landscape"
         onSelect={onSelect}
         onFocus={onFocus}
-        snapOffset={space.xl}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
         badgeFor={(episode) => (episode.Id === currentEpisode?.Id ? 'Nu' : undefined)}
       />
@@ -221,7 +227,7 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { paddingTop: TOP, paddingBottom: space.xl * 6 },
+  content: { paddingTop: TOP, paddingBottom: space.lg },
   info: { paddingHorizontal: space.gutter, maxWidth: 520, gap: space.sm },
   meta: { flexDirection: 'row', alignItems: 'center', gap: space.xs + 2, flexWrap: 'wrap' },
   overview: { color: colors.textDim, marginTop: space.xs },
