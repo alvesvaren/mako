@@ -9,3 +9,8 @@ version = '1.0.0'
 android {
   namespace "se.alve.mako.codecs"
 }
+
+dependencies {
+  // The module asks the Media3 that expo-video plays with; keep the version in step with expo-video's.
+  implementation "androidx.media3:media3-exoplayer:1.9.1"
+}

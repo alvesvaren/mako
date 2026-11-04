@@ -1,19 +1,36 @@
 import { requireOptionalNativeModule } from 'expo';
 
-/** What the TV can decode, pass through over HDMI and show, as `CodecsModule.kt` reads it. */
+/** A video decoder, as `CodecsModule.kt` reads it through Media3. */
+export type VideoDecoder = {
+  /** Jellyfin codec name. */
+  codec: string;
+  /** The decoder Media3 picks first. */
+  decoder: string;
+  hardware: boolean;
+  maxWidth: number;
+  maxHeight: number;
+  tenBit: boolean;
+  /** Highest level as Jellyfin reports it (H.264: 51 for 5.1, HEVC: 153 for 5.1); 0 when unknown. */
+  maxLevel: number;
+  /** Highest frame rate at 1080p and 2160p; 0 when the size isn't supported. */
+  fps1080: number;
+  fps2160: number;
+};
+
+/** What the TV can decode, pass through and show, as Media3 and the display report it. */
 export type Capabilities = {
-  /** Video decoders, by Jellyfin codec name. Only hardware ones for the codecs too heavy for software. */
-  video: { codec: string; maxWidth: number; maxHeight: number; tenBit: boolean }[];
-  /** Audio the TV decodes itself, by Jellyfin codec name. */
-  audio: string[];
-  /** Audio the connected HDMI sink (TV, receiver, soundbar) takes as a bitstream. */
-  passthrough: string[];
-  /** Most channels any output takes, 2 when unknown. */
-  maxChannels: number;
+  /** Video decoders. Only hardware ones for the codecs too heavy for software. */
+  video: VideoDecoder[];
+  /** Dolby Vision profiles a decoder takes (4, 5, 7, 8, 9, 10). */
+  dolbyVision: number[];
   /** HDR formats the display shows: `DOVI`, `HDR10`, `HLG`, `HDR10Plus`. */
   hdr: string[];
-  /** Whether a Dolby Vision decoder exists. */
-  dolbyVision: boolean;
+  /** Audio with a decoder, by Jellyfin codec name. */
+  audio: string[];
+  /** Audio the current output (HDMI sink or TV speakers) takes as a bitstream. */
+  passthrough: string[];
+  /** Most channels the output takes, at least 2. */
+  maxChannels: number;
 };
 
 const native = requireOptionalNativeModule<{ getCapabilities(): Capabilities }>('MakoCodecs');

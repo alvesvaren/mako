@@ -13,8 +13,9 @@ concurrency:
 
 env:
   EXPO_TV: '1'
-  # The TV is 32-bit ARM; one ABI keeps the build fast and the APK small.
-  ABIS: armeabi-v7a
+  # One universal APK: 32-bit ARM (many TVs and older sticks), 64-bit ARM (Shield, Google TV
+  # Streamer) and x86_64 (the Android TV emulator).
+  ABIS: armeabi-v7a,arm64-v8a,x86_64
 
 jobs:
   apk:

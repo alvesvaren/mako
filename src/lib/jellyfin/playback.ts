@@ -1,13 +1,14 @@
 import { queryOptions } from '@tanstack/react-query';
-import { getCapabilities } from '../../../modules/mako-codecs';
 import { z } from 'zod';
 
 import { t } from '@/i18n';
 
+import { getCapabilities } from '../../../modules/mako-codecs';
+import { maxBitrate } from '../bitrate';
 import { playMethodOf, type PlayMethod } from '../playback-info';
 import { getDeviceId, requireSession } from '../session';
 import { api, buildUrl, TICKS_PER_SECOND } from './api';
-import { buildDeviceProfile, MAX_BITRATE } from './device-profile';
+import { buildDeviceProfile } from './device-profile';
 
 export type { PlayMethod } from '../playback-info';
 
@@ -119,15 +120,16 @@ function tracksOf(streams: MediaStream[], type: 'Audio' | 'Subtitle', server: st
 /** Negotiates a stream with the server, preferring direct play. */
 export async function resolveStream(itemId: string, startSeconds: number, signal?: AbortSignal): Promise<Stream> {
   const { server, token, userId } = requireSession();
+  const bitrate = await maxBitrate();
   const { MediaSources, PlaySessionId } = await api(`Items/${itemId}/PlaybackInfo`, playbackInfo, {
     method: 'POST',
     signal,
     query: { userId },
     body: {
       UserId: userId,
-      // Read per stream: the HDMI sink (a receiver switched on or off) changes what passes through.
-      DeviceProfile: buildDeviceProfile(getCapabilities()),
-      MaxStreamingBitrate: MAX_BITRATE,
+      // Read per stream: the audio route (a receiver switched on or off) changes what passes through.
+      DeviceProfile: buildDeviceProfile(getCapabilities(), bitrate),
+      MaxStreamingBitrate: bitrate,
       StartTimeTicks: Math.round(startSeconds * TICKS_PER_SECOND),
       AutoOpenLiveStream: true,
       EnableDirectPlay: true,
