@@ -135,9 +135,13 @@ export const itemList = z.object({
 
 export const TICKS_PER_SECOND = 10_000_000;
 
-/** Where playback should resume; finished items start over. */
+/**
+ * Where playback should resume. Played is not checked: Jellyfin clears the position when it marks an
+ * item played, so a played item with a position is a rewatch in progress, and the server lists it
+ * under Continue watching for that reason.
+ */
 export function resumeSeconds({ UserData }: BaseItem) {
-  return UserData?.Played ? 0 : Math.floor((UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND);
+  return Math.floor((UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND);
 }
 
 export function episodeLabel({ ParentIndexNumber, IndexNumber }: BaseItem) {

@@ -41,8 +41,12 @@ describe('resumeSeconds', () => {
     expect(resumeSeconds(item({ UserData: { PlaybackPositionTicks: 95.7 * TICKS_PER_SECOND } }))).toBe(95);
   });
 
-  it('starts a finished item over, even with a position left behind', () => {
-    expect(resumeSeconds(item({ UserData: { Played: true, PlaybackPositionTicks: 600 * TICKS_PER_SECOND } }))).toBe(0);
+  it('resumes a rewatch of a played item from its position', () => {
+    expect(resumeSeconds(item({ UserData: { Played: true, PlaybackPositionTicks: 600 * TICKS_PER_SECOND } }))).toBe(600);
+  });
+
+  it('starts a played item without a position from the beginning', () => {
+    expect(resumeSeconds(item({ UserData: { Played: true, PlaybackPositionTicks: 0 } }))).toBe(0);
   });
 
   it('starts from the beginning without user data', () => {
