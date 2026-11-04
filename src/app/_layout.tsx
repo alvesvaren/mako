@@ -2,11 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import { Suspense, use, useEffect } from 'react';
 
+import { OfflinePill } from '@/components/status-pill';
 import { connectRemote, onRemoteCommand } from '@/lib/jellyfin/remote';
+import { syncOnlineManager } from '@/lib/network';
 import { bootstrap, useSession } from '@/lib/session';
 import { colors } from '@/theme';
 
 const booted = bootstrap();
+syncOnlineManager();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,6 +39,7 @@ function Root() {
       <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors.bg } }}>
         <Stack.Screen name="player/[id]" options={{ animation: 'none' }} />
       </Stack>
+      <OfflinePill />
       <RemoteControl />
     </QueryClientProvider>
   );

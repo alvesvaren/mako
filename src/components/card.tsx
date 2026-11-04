@@ -14,6 +14,8 @@ export type CardProps = {
   /** 0–100; a bar is drawn only while in progress. */
   progress?: number;
   watched?: boolean;
+  /** Unwatched episodes left in a series or season, shown where the watched mark goes. */
+  unwatched?: number;
   badge?: string;
   /** The current one among its siblings, such as the episode being viewed. Outlined in the accent colour. */
   selected?: boolean;
@@ -26,7 +28,7 @@ export type CardProps = {
   snapOffset?: number;
 };
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, selected, pending, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
   const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
   const size = cardSize[variant];
 
@@ -55,7 +57,13 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
               <View style={[styles.fill, { width: `${progress}%` }]} />
             </View>
           ) : null}
-          {watched ? <Ionicons name="checkmark-circle" size={16} color={colors.accent} style={styles.watched} /> : null}
+          {watched ? (
+            <Ionicons name="checkmark-circle" size={16} color={colors.accent} style={styles.watched} />
+          ) : unwatched ? (
+            <View style={styles.count}>
+              <Text style={styles.countText}>{unwatched}</Text>
+            </View>
+          ) : null}
           {badge ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{badge}</Text>
@@ -91,6 +99,19 @@ const styles = StyleSheet.create({
   track: { position: 'absolute', left: 6, right: 6, bottom: 6, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
   fill: { height: 3, borderRadius: 2, backgroundColor: colors.accent },
   watched: { position: 'absolute', top: 5, right: 5 },
+  count: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countText: { color: colors.text, fontSize: 10, fontWeight: '700' },
   badge: {
     position: 'absolute',
     left: 6,

@@ -1,0 +1,36 @@
+import { defineStrings } from '../define';
+
+export const search = defineStrings({
+  en: {
+    placeholder: 'Search movies and series',
+    hintTitle: 'Find something to watch',
+    hintMessage: 'Type at least two letters to search the library.',
+    hintMessageSeerr: 'Type at least two letters to search the library and Seerr.',
+    inLibrary: 'In the library',
+    episodes: 'Episodes',
+    requestable: 'Request with Seerr',
+    searching: 'Searching…',
+    noHitsTitle: 'No matches',
+    noHitsLibrary: 'Nothing in the library matches. Try another spelling.',
+    noHitsAnywhere: 'Neither the library nor Seerr has a match. Try another spelling.',
+    noHitsSeerrDown: 'Nothing in the library matches, and Seerr isn’t answering.',
+    libraryNoHits: 'Nothing in the library matches.',
+    seerrUnreachable: 'Seerr isn’t answering, so only the library is searched.',
+  },
+  sv: {
+    placeholder: 'Sök filmer och serier',
+    hintTitle: 'Hitta något att titta på',
+    hintMessage: 'Skriv minst två bokstäver för att söka i biblioteket.',
+    hintMessageSeerr: 'Skriv minst två bokstäver för att söka i biblioteket och i Seerr.',
+    inLibrary: 'I biblioteket',
+    episodes: 'Avsnitt',
+    requestable: 'Begär via Seerr',
+    searching: 'Söker…',
+    noHitsTitle: 'Inga träffar',
+    noHitsLibrary: 'Inget i biblioteket matchar. Prova en annan stavning.',
+    noHitsAnywhere: 'Varken biblioteket eller Seerr har någon träff. Prova en annan stavning.',
+    noHitsSeerrDown: 'Inget i biblioteket matchar, och Seerr svarar inte.',
+    libraryNoHits: 'Inget i biblioteket matchar.',
+    seerrUnreachable: 'Seerr svarar inte, så bara biblioteket söks.',
+  },
+});

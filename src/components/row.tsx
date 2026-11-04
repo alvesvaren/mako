@@ -1,4 +1,4 @@
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { cardSize, motion, space, type } from '@/theme';
@@ -19,17 +19,21 @@ type Props = {
   initialIndex?: number;
   /** The card drawn as the current one. */
   selectedId?: string;
+  /** The episodes of one series: cards leave out the series name. */
+  withinSeries?: boolean;
 };
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId }: Props) {
+export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId, withinSeries }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
   return (
     <View style={styles.row} scrollSnapOffset={snapOffset}>
       <Text style={[type.section, styles.title]}>{title}</Text>
+      {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
+      <TVFocusGuideView trapFocusLeft trapFocusRight>
       <FlatList
         horizontal
         data={items}
@@ -43,6 +47,7 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}
             selected={item.Id === selectedId}
+            withinSeries={withinSeries}
           />
         )}
         initialScrollIndex={initialIndex}
@@ -55,6 +60,7 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
         windowSize={5}
         removeClippedSubviews
       />
+      </TVFocusGuideView>
     </View>
   );
 }

@@ -14,31 +14,49 @@ type Props = {
   hasTVPreferredFocus?: boolean;
   snapOffset?: number;
   selected?: boolean;
+  /** Shown among a series' own episodes, where the series name would only repeat itself. */
+  withinSeries?: boolean;
 };
 
 const imageFor = { poster: posterUrl, landscape: landscapeUrl } satisfies Record<Variant, unknown>;
 
-function captions(item: BaseItem, variant: Variant) {
+export function captions(item: BaseItem, variant: Variant, withinSeries = false) {
+  if (item.Type === 'Episode' && withinSeries) {
+    return { title: item.IndexNumber == null ? item.Name : `${item.IndexNumber}. ${item.Name ?? ''}`.trim() };
+  }
   if (item.Type === 'Episode' && variant === 'landscape') {
     return { title: item.SeriesName ?? item.Name, subtitle: [episodeLabel(item), item.Name].filter(Boolean).join(' · ') };
   }
   return { title: item.Name, subtitle: item.ProductionYear?.toString() };
 }
 
-export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected }: Props) {
+/**
+ * A bar for playback in progress; for a series or season, the episodes still unwatched once some are.
+ * Jellyfin's PlayedPercentage on those is the share of episodes watched, which as a bar reads like a
+ * position in a video.
+ */
+const FOLDERS = new Set(['Series', 'Season', 'BoxSet']);
+
+export function progressOf({ Type, UserData }: BaseItem) {
+  if (!FOLDERS.has(Type ?? '')) return { progress: UserData?.PlayedPercentage ?? 0 };
+  const started = (UserData?.PlayedPercentage ?? 0) > 0;
+  return { progress: 0, unwatched: started && !UserData?.Played ? (UserData?.UnplayedItemCount ?? undefined) : undefined };
+}
+
+export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected, withinSeries }: Props) {
   return (
     <Card
       id={item.Id}
       variant={variant}
       imageUri={imageFor[variant](item, cardSize[variant])}
-      progress={item.UserData?.PlayedPercentage ?? 0}
+      {...progressOf(item)}
       watched={Boolean(item.UserData?.Played)}
       onPress={onPress}
       onFocus={onFocus}
       hasTVPreferredFocus={hasTVPreferredFocus}
       snapOffset={snapOffset}
       selected={selected}
-      {...captions(item, variant)}
+      {...captions(item, variant, withinSeries)}
     />
   );
 }

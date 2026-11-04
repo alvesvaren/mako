@@ -18,8 +18,17 @@ const keyFor = (seriesId: string) => `mako.tracks.${seriesId}`;
 
 async function read(seriesId: string): Promise<Remembered> {
   const stored = await SecureStore.getItemAsync(keyFor(seriesId));
-  const parsed = remembered.safeParse(stored ? JSON.parse(stored) : {});
+  const parsed = remembered.safeParse(stored ? parseJson(stored) : {});
   return parsed.success ? parsed.data : {};
+}
+
+/** A corrupt stored value is forgotten rather than breaking track choice for the series for good. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 export const trackMemoryQueries = {

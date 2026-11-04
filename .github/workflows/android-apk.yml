@@ -51,6 +51,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Test
+        run: pnpm test --ci
+
       - name: Generate android/
         run: pnpm prebuild
 

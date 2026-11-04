@@ -6,6 +6,9 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
+import { t } from '@/i18n';
+import { classifyError } from '@/lib/errors';
+import { useOnline } from '@/lib/network';
 import { getSeerrOverride, seerrQueries, setSeerrOverride } from '@/lib/seerr';
 import { signOut, useSession } from '@/lib/session';
 import { colors, space, type } from '@/theme';
@@ -15,29 +18,20 @@ export default function Settings() {
   const queryClient = useQueryClient();
   if (!session) return <Redirect href="/login" />;
 
-  const rows = [
-    ['Server', `${session.serverName} (${session.server})`],
-    ['Användare', session.userName],
-    ['Version', Constants.expoConfig?.version ?? '–'],
-  ];
-
   return (
     <View style={styles.screen}>
-      <Text style={type.title}>Inställningar</Text>
+      <Text style={type.title}>{t.settings.title}</Text>
       <View style={styles.rows}>
-        {rows.map(([label, value]) => (
-          <View key={label} style={styles.row}>
-            <Text style={[type.meta, styles.label]}>{label}</Text>
-            <Text style={type.body}>{value}</Text>
-          </View>
-        ))}
+        <InfoRow label={t.settings.server} value={`${session.serverName} (${session.server})`} />
+        <InfoRow label={t.settings.user} value={session.userName} />
+        <InfoRow label={t.settings.version} value={Constants.expoConfig?.version ?? '–'} />
         <SeerrStatus />
       </View>
       <SeerrOverride />
       <View style={styles.actions}>
         <Button
           icon="log-out-outline"
-          label="Logga ut"
+          label={t.settings.signOut}
           onPress={async () => {
             await signOut();
             queryClient.clear();
@@ -48,21 +42,38 @@ export default function Settings() {
   );
 }
 
-function SeerrStatus() {
-  const { data: connection, isPending, error } = useQuery(seerrQueries.connection());
-  const status = isPending
-    ? 'Söker…'
-    : error
-      ? `Fel: ${error.message}`
-      : connection
-        ? `${connection.base} (${connection.user.displayName ?? 'inloggad'})`
-        : 'Hittades inte – installera Streamyfin-pluginet eller ange adressen nedan';
+function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.row}>
-      <Text style={[type.meta, styles.label]}>Seerr</Text>
-      <Text style={[type.body, styles.value]}>{status}</Text>
+      <Text style={[type.meta, styles.label]}>{label}</Text>
+      <Text style={[type.body, styles.value]}>{value}</Text>
     </View>
   );
+}
+
+/** Where Seerr was found, or why it was not: offline, not answering, sign-in refused, or not set up. */
+function useSeerrStatus() {
+  const online = useOnline();
+  const { data: connection, error, isPending, isFetching } = useQuery(seerrQueries.connection());
+  if (error) {
+    switch (classifyError(error, online)) {
+      case 'offline':
+        return t.states.offlineTitle;
+      case 'unreachable':
+        return t.settings.seerrUnreachable;
+      case 'signedOut':
+        return t.settings.seerrRejected;
+      default:
+        return t.settings.seerrError(error.message);
+    }
+  }
+  // Pending without fetching means React Query is waiting for the network.
+  if (isPending) return isFetching ? t.settings.seerrLooking : t.states.offlineTitle;
+  return connection ? t.settings.seerrConnected(connection.base, connection.user.displayName) : t.settings.seerrNotFound;
+}
+
+function SeerrStatus() {
+  return <InfoRow label={t.settings.seerr} value={useSeerrStatus()} />;
 }
 
 function SeerrOverride() {
@@ -78,13 +89,14 @@ function SeerrOverride() {
 
   return (
     <View style={styles.override}>
-      <Text style={type.caption}>Seerr-adress (lämna tomt för automatisk)</Text>
+      <Text style={type.caption}>{t.settings.seerrAddress}</Text>
       <View style={styles.overrideRow}>
         <View style={styles.flex}>
           <TextField value={value} onChangeText={setDraft} placeholder="seerr.example.com" keyboardType="url" onSubmitEditing={() => save.mutate()} />
         </View>
-        <Button label={save.isPending ? 'Sparar…' : 'Spara'} onPress={() => save.mutate()} />
+        <Button label={save.isPending ? t.settings.saving : t.settings.save} onPress={() => save.mutate()} />
       </View>
+      {save.isError ? <Text style={[type.meta, styles.error]}>{t.settings.saveFailed}</Text> : null}
     </View>
   );
 }
@@ -98,5 +110,6 @@ const styles = StyleSheet.create({
   override: { gap: space.sm, maxWidth: 560 },
   overrideRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },
+  error: { color: colors.danger },
   actions: { flexDirection: 'row' },
 });

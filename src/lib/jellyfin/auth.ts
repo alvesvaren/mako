@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { t } from '@/i18n';
+
 import type { Session } from '../session';
 import { serverRequest } from './api';
 
@@ -43,12 +45,12 @@ export async function findServer(input: string): Promise<ServerInfo> {
     const server = await pending;
     if (server) return server;
   }
-  throw new Error('Hittade ingen Jellyfin-server på den adressen');
+  throw new Error(t.login.serverNotFound);
 }
 
 export async function startQuickConnect(server: string) {
   const enabled = await serverRequest(server, 'QuickConnect/Enabled', z.boolean());
-  if (!enabled) throw new Error('Quick Connect är avstängt på servern');
+  if (!enabled) throw new Error(t.login.quickConnectDisabled);
   return serverRequest(server, 'QuickConnect/Initiate', quickConnectState, { method: 'POST' });
 }
 
