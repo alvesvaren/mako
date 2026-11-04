@@ -29,7 +29,8 @@ const decimal = (value: number, locale: string, digits: number) =>
 
 /** `38,4 Mbit/s` from bits per second; under one megabit in kbit/s. */
 export function formatBitrate(bitsPerSecond: number, locale: string) {
-  if (bitsPerSecond < 1_000_000) return `${decimal(bitsPerSecond / 1000, locale, 0)} kbit/s`;
+  // Compared after rounding, so 999 999 bit/s reads "1 Mbit/s" rather than "1 000 kbit/s".
+  if (Math.round(bitsPerSecond / 1000) < 1000) return `${decimal(bitsPerSecond / 1000, locale, 0)} kbit/s`;
   return `${decimal(bitsPerSecond / 1_000_000, locale, bitsPerSecond < 100_000_000 ? 1 : 0)} Mbit/s`;
 }
 
