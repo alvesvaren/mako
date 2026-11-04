@@ -10,7 +10,8 @@ import { ActivityIndicator, Animated, BackHandler, StyleSheet, Text, TVFocusGuid
 
 import { Button } from '@/components/button';
 import { ControlBar } from '@/components/player/control-bar';
-import { useDefaultTracks, usePlaybackReporting, usePlayer, useScrub } from '@/components/player/hooks';
+import { usePlaybackReporting, usePlayer, useScrub, useTracks } from '@/components/player/hooks';
+import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { Timeline, type TimelineRef } from '@/components/player/timeline';
 import { TrackMenu } from '@/components/player/track-menu';
 import { useFade } from '@/hooks/motion';
@@ -94,7 +95,8 @@ function playEpisode(episode: BaseItem) {
 function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: number; item: BaseItem | undefined }) {
   const player = usePlayer(stream, startSeconds);
   usePlaybackReporting(player, stream, startSeconds);
-  useDefaultTracks(player, stream);
+  // Unknown until the item loads; null for anything but an episode.
+  const tracks = useTracks(player, stream, item ? (item.SeriesId ?? null) : undefined);
 
   const isEpisode = item?.Type === 'Episode' && Boolean(item.SeriesId);
   const { data: adjacent } = useQuery({ ...libraryQueries.adjacentEpisodes(item?.SeriesId ?? '', stream.itemId), enabled: isEpisode });
@@ -255,6 +257,8 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     <View style={styles.screen}>
       <VideoView player={player} nativeControls={false} contentFit="contain" style={StyleSheet.absoluteFill} />
 
+      {tracks.overlay ? <SubtitleOverlay player={player} url={tracks.overlay} raised={chrome.mounted} /> : null}
+
       {status === 'loading' ? (
         <View style={[StyleSheet.absoluteFill, styles.center, styles.transparent]}>
           <ActivityIndicator size="large" color={colors.accent} />
@@ -317,7 +321,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
         ) : null}
       </TVFocusGuideView>
 
-      {menuOpen ? <TrackMenu player={player} tracks={stream.tracks} onClose={closeMenu} /> : null}
+      {menuOpen ? <TrackMenu tracks={tracks} onClose={closeMenu} /> : null}
     </View>
   );
 }

@@ -1,49 +1,27 @@
-import { useEvent } from 'expo';
-import type { AudioTrack, SubtitleTrack, VideoPlayer } from 'expo-video';
 import { ScrollView, StyleSheet, Text, TVFocusGuideView } from 'react-native';
 
 import { Button } from '@/components/button';
-import type { Stream } from '@/lib/jellyfin/playback';
 import { radius, space, type } from '@/theme';
 
-type Track = AudioTrack | SubtitleTrack;
+import type { Tracks } from './hooks';
 
-const sameTrack = (a: Track | null, b: Track | null) => Boolean(a && b && (a.id ?? a.label) === (b.id ?? b.label));
+type Props = { tracks: Tracks; onClose: () => void };
 
-/**
- * The player only knows language and label, so the server's names are used when the
- * track counts line up (both list embedded tracks in container order).
- */
-function labelsFor(tracks: Track[], titles: string[]) {
-  const useServer = titles.length === tracks.length;
-  return tracks.map((track, index) => (useServer ? titles[index] : track.label || track.language || `Spår ${index + 1}`));
-}
-
-type Props = { player: VideoPlayer; tracks: Stream['tracks']; onClose: () => void };
-
-export function TrackMenu({ player, tracks, onClose }: Props) {
-  const { availableAudioTracks } = useEvent(player, 'availableAudioTracksChange', { availableAudioTracks: player.availableAudioTracks });
-  const { availableSubtitleTracks } = useEvent(player, 'availableSubtitleTracksChange', {
-    availableSubtitleTracks: player.availableSubtitleTracks,
-  });
-  const { audioTrack } = useEvent(player, 'audioTrackChange', { audioTrack: player.audioTrack });
-  const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', { subtitleTrack: player.subtitleTrack });
-
-  const audioLabels = labelsFor(availableAudioTracks, tracks.audio.titles);
-  const subtitleLabels = labelsFor(availableSubtitleTracks, tracks.subtitle.titles);
+export function TrackMenu({ tracks: { audio, subtitles, selection, select }, onClose }: Props) {
+  const subtitleOn = subtitles.some(({ index }) => index === selection?.subtitle);
 
   return (
     <TVFocusGuideView style={styles.menu} trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={type.section}>Ljud</Text>
-        {availableAudioTracks.map((track, index) => (
+        {audio.map((track, position) => (
           <Button
-            key={track.id ?? index}
-            label={audioLabels[index]}
-            selected={sameTrack(track, audioTrack)}
-            hasTVPreferredFocus={sameTrack(track, audioTrack) || (!audioTrack && index === 0)}
+            key={track.index}
+            label={track.label}
+            selected={track.index === selection?.audio}
+            hasTVPreferredFocus={track.index === selection?.audio || (selection?.audio == null && position === 0)}
             onPress={() => {
-              player.audioTrack = track;
+              select('audio', track);
               onClose();
             }}
           />
@@ -51,19 +29,19 @@ export function TrackMenu({ player, tracks, onClose }: Props) {
         <Text style={[type.section, styles.heading]}>Undertexter</Text>
         <Button
           label="Av"
-          selected={!subtitleTrack}
+          selected={!subtitleOn}
           onPress={() => {
-            player.subtitleTrack = null;
+            select('subtitle', null);
             onClose();
           }}
         />
-        {availableSubtitleTracks.map((track, index) => (
+        {subtitles.map((track) => (
           <Button
-            key={track.id ?? index}
-            label={subtitleLabels[index]}
-            selected={sameTrack(track, subtitleTrack)}
+            key={track.index}
+            label={track.label}
+            selected={track.index === selection?.subtitle}
             onPress={() => {
-              player.subtitleTrack = track;
+              select('subtitle', track);
               onClose();
             }}
           />

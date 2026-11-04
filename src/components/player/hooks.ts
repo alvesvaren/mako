@@ -1,10 +1,11 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEventListener } from 'expo';
-import type { VideoPlayer } from 'expo-video';
+import type { AudioTrack, SubtitleTrack, VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
-import { reportProgress, reportStart, reportStop, type Stream } from '@/lib/jellyfin/playback';
+import { reportProgress, reportStart, reportStop, type Stream, type Track } from '@/lib/jellyfin/playback';
 import { sourceOf, takePlayer } from '@/lib/player';
+import { recall, remember, trackMemoryQueries, type Remembered } from '@/lib/track-memory';
 
 const REPORT_MS = 10_000;
 /** A failure this soon after reopening the stream is not retried: the stream itself is broken. */
@@ -38,26 +39,77 @@ function useRecovery(player: VideoPlayer, stream: Stream) {
   });
 }
 
+/** Chosen tracks by server stream index; a subtitle of `null` is off. */
+type Selection = { audio: number | null; subtitle: number | null };
+
+type PlayerTrack = AudioTrack | SubtitleTrack;
+
 /**
- * Selects the user's preferred audio and subtitle tracks as decided by the server. Only applied
- * when the player and server agree on the track count, since tracks are matched by position.
+ * The player's track for a server track. The player lists the same tracks in the same order, so
+ * they pair up by position; when the lists differ (a transcode, a track the player dropped) the
+ * language decides.
  */
-export function useDefaultTracks(player: VideoPlayer, { tracks }: Stream) {
-  const apply = () => {
-    const { availableAudioTracks: audio, availableSubtitleTracks: subtitles } = player;
-    if (tracks.audio.defaultIndex != null && audio.length === tracks.audio.titles.length) {
-      player.audioTrack = audio[tracks.audio.defaultIndex];
-    }
-    if (subtitles.length === tracks.subtitle.titles.length) {
-      player.subtitleTrack = tracks.subtitle.defaultIndex == null ? null : subtitles[tracks.subtitle.defaultIndex];
-    }
+function playerTrackFor<T extends PlayerTrack>(track: Track, shown: Track[], available: T[]) {
+  if (available.length === shown.length) return available[shown.findIndex(({ index }) => index === track.index)];
+  return available.find(({ language }) => language && language === track.language);
+}
+
+/** The series' remembered tracks where this file has a match, otherwise the server's defaults. */
+function initialSelection({ audio, subtitles, defaultAudio, defaultSubtitle }: Stream['tracks'], memory: Remembered | undefined): Selection {
+  const recalledAudio = memory?.audio && recall(memory.audio, audio);
+  const recalledSubtitle = memory?.subtitle && recall(memory.subtitle, subtitles);
+  return {
+    audio: recalledAudio?.index ?? defaultAudio,
+    subtitle: memory?.subtitle === null ? null : (recalledSubtitle?.index ?? defaultSubtitle),
   };
+}
+
+/**
+ * Audio and subtitle selection. Starts with what was last chosen for the series, else the server's
+ * defaults; choices made here are remembered for the series' next episodes. Subtitles the player
+ * cannot show itself are returned as `overlay` for the app to draw.
+ *
+ * `seriesId` is `null` for anything but an episode and `undefined` while the item is loading.
+ */
+export function useTracks(player: VideoPlayer, { tracks }: Stream, seriesId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const memory = useQuery({ ...trackMemoryQueries.series(seriesId ?? ''), enabled: Boolean(seriesId) });
+  const [chosen, setChosen] = useState<Selection>();
+  const settled = seriesId === null || memory.isFetched;
+  const selection = chosen ?? (settled ? initialSelection(tracks, memory.data) : undefined);
+
+  const apply = () => {
+    if (!selection) return;
+    const audio = tracks.audio.find(({ index }) => index === selection.audio);
+    const audioTrack = audio && playerTrackFor(audio, tracks.audio, player.availableAudioTracks);
+    if (audioTrack) player.audioTrack = audioTrack;
+    const subtitle = tracks.subtitles.find(({ index }) => index === selection.subtitle);
+    const inPlayer = tracks.subtitles.filter(({ url }) => !url);
+    player.subtitleTrack = subtitle && !subtitle.url ? (playerTrackFor(subtitle, inPlayer, player.availableSubtitleTracks) ?? null) : null;
+  };
+  // Again on every load: reopening the stream after a decoder failure resets the player's tracks.
   useEventListener(player, 'sourceLoad', apply);
-  // A preloaded player may have finished loading before this screen subscribed.
+  // A preloaded player may have loaded before this subscribed; a new choice applies at once.
   useEffect(() => {
     if (player.status === 'readyToPlay') apply();
-  }, [player]);
+  }, [player, selection?.audio, selection?.subtitle]);
+
+  const select = (kind: 'audio' | 'subtitle', track: Track | null) => {
+    setChosen({ audio: selection?.audio ?? null, subtitle: selection?.subtitle ?? null, [kind]: track?.index ?? null });
+    if (!seriesId) return;
+    remember(seriesId, kind, track).then((updated) => queryClient.setQueryData(trackMemoryQueries.series(seriesId).queryKey, updated));
+  };
+
+  return {
+    audio: tracks.audio,
+    subtitles: tracks.subtitles,
+    selection,
+    select,
+    overlay: tracks.subtitles.find(({ index }) => index === selection?.subtitle)?.url,
+  };
 }
+
+export type Tracks = ReturnType<typeof useTracks>;
 
 /** Keeps the server's view of this session current, including pauses for the dashboard. */
 export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startSeconds: number) {
