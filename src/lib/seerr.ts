@@ -2,6 +2,8 @@ import { queryOptions } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { z } from 'zod';
 
+import { localeTag, t } from '@/i18n';
+
 import { api, buildUrl, HttpError } from './jellyfin/api';
 import { requireSession } from './session';
 import { fetchStreamyfinSettings } from './streamyfin';
@@ -11,17 +13,30 @@ const PROBE_TIMEOUT_MS = 3000;
 const SEERR_PORT = 5055;
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 
-/** Seerr's MediaStatus enum. */
-export const MediaStatus = { Unknown: 1, Pending: 2, Processing: 3, PartiallyAvailable: 4, Available: 5 } as const;
+/** Seerr's MediaStatus enum (server/constants/media.ts), used for titles and for their seasons. */
+export const MediaStatus = { Unknown: 1, Pending: 2, Processing: 3, PartiallyAvailable: 4, Available: 5, Blocklisted: 6, Deleted: 7 } as const;
 
 const download = z.object({ size: z.number(), sizeLeft: z.number(), estimatedCompletionTime: z.string().nullish() });
 
 export type Download = z.infer<typeof download>;
 
-/** Seerr's MediaRequestStatus enum, for the statuses this app acts on. */
-const RequestStatus = { Pending: 1 } as const;
+/** Seerr's MediaRequestStatus enum (server/constants/media.ts), for whole requests and for their seasons. */
+const RequestStatus = { Pending: 1, Approved: 2, Declined: 3, Failed: 4, Completed: 5 } as const;
 
-const mediaRequest = z.object({ id: z.number(), status: z.number(), requestedBy: z.object({ id: z.number() }) });
+/** One season of a series request (Seerr's SeasonRequest entity). */
+const seasonRequest = z.object({ seasonNumber: z.number(), status: z.number() });
+
+const mediaRequest = z.object({
+  id: z.number(),
+  status: z.number(),
+  requestedBy: z.object({ id: z.number() }),
+  is4k: z.boolean().nullish(),
+  /** Series only: the seasons this request asked for. */
+  seasons: z.array(seasonRequest).nullish(),
+});
+
+/** Whether one season of a series is in the library (Seerr's Season entity, not TMDB's season). */
+const seasonInfo = z.object({ seasonNumber: z.number(), status: z.number() });
 
 /** Seerr's record of a title: its status, its requests, and the active downloads while Radarr/Sonarr fetch it. */
 const mediaInfo = z.object({
@@ -29,6 +44,8 @@ const mediaInfo = z.object({
   status: z.number(),
   downloadStatus: z.array(download).nullish(),
   requests: z.array(mediaRequest).nullish(),
+  /** Series only: per-season status. Seasons Seerr has never tracked are absent. */
+  seasons: z.array(seasonInfo).nullish(),
 });
 
 export type MediaInfo = z.infer<typeof mediaInfo>;
@@ -59,9 +76,16 @@ async function seerr<S extends z.ZodType>(base: string, path: string, schema: S,
     headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!response.ok) throw new HttpError(response.status, `Seerr ${path} → ${response.status}`);
+  if (!response.ok) throw new HttpError(response.status, (await serverMessage(response)) ?? `Seerr ${path} → ${response.status}`);
   const text = await response.text();
   return schema.parse(text ? JSON.parse(text) : undefined) as z.infer<S>;
+}
+
+/** Seerr explains refusals in a `{ message }` body, such as "Series Quota exceeded." */
+async function serverMessage(response: Response) {
+  const body: unknown = await response.json().catch(() => undefined);
+  const parsed = z.object({ message: z.string().min(1) }).safeParse(body);
+  return parsed.success ? parsed.data.message : undefined;
 }
 
 function normalize(input: string) {
@@ -139,9 +163,19 @@ export const getSeerrOverride = () => SecureStore.getItemAsync(OVERRIDE_KEY);
 
 const episodeRef = z.object({ airDate: z.string().nullish(), seasonNumber: z.number(), episodeNumber: z.number() });
 
+/** A season as TMDB describes it, in a series' details. */
+const tmdbSeason = z.object({
+  seasonNumber: z.number(),
+  name: z.string().nullish(),
+  episodeCount: z.number().nullish(),
+  airDate: z.string().nullish(),
+});
+
 const details = searchResult.omit({ mediaType: true }).extend({
   /** TV only: the next episode TMDB knows an air date for. */
   nextEpisodeToAir: episodeRef.nullish(),
+  /** TV only: every season TMDB knows, specials (season 0) included. */
+  seasons: z.array(tmdbSeason).nullish(),
 });
 
 export type SeerrDetails = z.infer<typeof details>;
@@ -205,27 +239,28 @@ export const seerrQueries = {
 };
 
 export const statusLabel: Partial<Record<number, string>> = {
-  [MediaStatus.Pending]: 'Begärd',
-  [MediaStatus.Processing]: 'På väg',
-  [MediaStatus.PartiallyAvailable]: 'Delvis',
-  [MediaStatus.Available]: 'Finns',
+  [MediaStatus.Pending]: t.request.statusPending,
+  [MediaStatus.Processing]: t.request.statusProcessing,
+  [MediaStatus.PartiallyAvailable]: t.request.statusPartial,
+  [MediaStatus.Available]: t.request.statusAvailable,
+  [MediaStatus.Blocklisted]: t.request.statusBlocklisted,
 };
 
 /** Whether a TMDB `YYYY-MM-DD` date is today or later, in local time. */
 const notPast = (date: string) => new Date(`${date.slice(0, 10)}T23:59:59`).getTime() >= Date.now();
 
 /** `14 nov`, with the year only when it is not this year. */
-function formatDay(date: string) {
+export function formatDay(date: string) {
   const parsed = new Date(`${date.slice(0, 10)}T12:00:00`);
   const sameYear = parsed.getFullYear() === new Date().getFullYear();
-  return parsed.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  return parsed.toLocaleDateString(localeTag,{ day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
 /** When a requested title can be expected: the next episode's or the premiere's date, while not yet past. */
 export function upcomingLabel({ nextEpisodeToAir: next, releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
-  if (next?.airDate && notPast(next.airDate)) return `S${next.seasonNumber}E${next.episodeNumber} ${formatDay(next.airDate)}`;
+  if (next?.airDate && notPast(next.airDate)) return t.request.nextEpisode(next.seasonNumber, next.episodeNumber, formatDay(next.airDate));
   const release = releaseDate ?? firstAirDate;
-  if (release && notPast(release)) return `Premiär ${formatDay(release)}`;
+  if (release && notPast(release)) return t.request.premiere(formatDay(release));
   return undefined;
 }
 
@@ -255,11 +290,81 @@ export async function withdrawMedia(base: string, media: MediaInfo, user: SeerrU
   await Promise.all(withdrawable(media, user).map(({ id }) => seerr(base, `request/${id}`, z.unknown(), { method: 'DELETE' })));
 }
 
-export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) {
+/**
+ * Requests a title. For a series, `seasons` lists the season numbers to add; without it Seerr takes every
+ * season not already requested or available, leaving out specials and seasons without episodes.
+ */
+export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>, seasons?: number[]) {
   return seerr(base, 'request', z.unknown(), {
     method: 'POST',
-    body: { mediaType, mediaId: id, ...(mediaType === 'tv' ? { seasons: 'all' } : {}) },
+    body: { mediaType, mediaId: id, ...(mediaType === 'tv' ? { seasons: seasons ?? 'all' } : {}) },
   });
+}
+
+/**
+ * Where one season of a series stands: in the library (`available`, `partial`), sent to Sonarr
+ * (`processing`), awaiting approval (`requested`), blocklisted, or free to request (`missing`).
+ */
+export type SeasonState = 'available' | 'partial' | 'processing' | 'requested' | 'blocked' | 'missing';
+
+export type SeasonEntry = {
+  seasonNumber: number;
+  name?: string | null;
+  episodeCount?: number | null;
+  airDate?: string | null;
+  state: SeasonState;
+};
+
+/** Season statuses Seerr lets a request add again, as its own check on new requests does. */
+const requestableStatus = new Set<number>([MediaStatus.Unknown, MediaStatus.Deleted]);
+
+const stateOfStatus: Partial<Record<number, SeasonState>> = {
+  [MediaStatus.Pending]: 'requested',
+  [MediaStatus.Processing]: 'processing',
+  [MediaStatus.PartiallyAvailable]: 'partial',
+  [MediaStatus.Available]: 'available',
+};
+
+/**
+ * A season's state from its library status and the title's open requests. Like Seerr, any non-4K
+ * request that is not declined or completed holds its seasons, even before the season has a status.
+ */
+export function seasonState(seasonNumber: number, { seasons, requests }: Pick<MediaInfo, 'seasons' | 'requests'>): SeasonState {
+  const status = seasons?.find((season) => season.seasonNumber === seasonNumber)?.status ?? MediaStatus.Unknown;
+  if (!requestableStatus.has(status)) return stateOfStatus[status] ?? 'blocked';
+  const open = (requests ?? []).filter(({ is4k, status }) => !is4k && status !== RequestStatus.Declined && status !== RequestStatus.Completed);
+  const holding = open.filter((request) => request.seasons?.some((season) => season.seasonNumber === seasonNumber));
+  if (!holding.length) return 'missing';
+  const approved = holding.some(
+    ({ status, seasons }) =>
+      status === RequestStatus.Approved || seasons?.some((season) => season.seasonNumber === seasonNumber && season.status === RequestStatus.Approved),
+  );
+  return approved ? 'processing' : 'requested';
+}
+
+/**
+ * A series' seasons in order, each with its state. Specials (season 0) are left out unless they are all
+ * there is: Seerr accepts them only when the server has specials turned on.
+ */
+export function seasonEntries({ seasons, mediaInfo }: Pick<SeerrDetails, 'seasons' | 'mediaInfo'>): SeasonEntry[] {
+  const all = [...(seasons ?? [])].sort((a, b) => a.seasonNumber - b.seasonNumber);
+  const regular = all.filter(({ seasonNumber }) => seasonNumber > 0);
+  return (regular.length ? regular : all).map((season) => ({ ...season, state: seasonState(season.seasonNumber, mediaInfo ?? {}) }));
+}
+
+/** Seasons that can be picked for a request. */
+export const requestableSeasons = (entries: SeasonEntry[]) => entries.filter(({ state }) => state === 'missing');
+
+/**
+ * What "request the missing seasons" asks for: requestable seasons that have episodes, like Seerr's own
+ * "all seasons". A season announced without episodes can still be picked by itself.
+ */
+export const missingSeasons = (entries: SeasonEntry[]) => requestableSeasons(entries).filter(({ episodeCount }) => (episodeCount ?? 1) > 0);
+
+/** The season numbers a request sends: the picked seasons still requestable, or else every missing one. */
+export function seasonsToRequest(entries: SeasonEntry[], picked: ReadonlySet<number>) {
+  const chosen = requestableSeasons(entries).filter(({ seasonNumber }) => picked.has(seasonNumber));
+  return (chosen.length ? chosen : missingSeasons(entries)).map(({ seasonNumber }) => seasonNumber);
 }
 
 export function tmdbImage(path: string | null | undefined, width: 'w300' | 'w780' | 'w1280') {
