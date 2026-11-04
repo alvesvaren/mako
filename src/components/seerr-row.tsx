@@ -1,7 +1,8 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
+import { t } from '@/i18n';
 import type { BaseItem } from '@/lib/jellyfin/api';
 import {
   downloadProgress,
@@ -27,19 +28,36 @@ const openRequest = ({ mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) =
 
 const yearOf = ({ releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate'>) => (releaseDate ?? firstAirDate)?.slice(0, 4);
 
-/** Seerr search results that are not already in the library. Renders nothing when Seerr is not set up. */
-export function SeerrSearchRow({ term }: { term: string }) {
-  const { data: connection } = useQuery(seerrQueries.connection());
-  const { data: results = [] } = useQuery(seerrQueries.search(connection?.base, term));
-  const missing = results.filter(({ mediaInfo }) => mediaInfo?.status !== MediaStatus.Available);
-  if (!missing.length) return null;
+/**
+ * Seerr's hits for a search term that are not in the library yet. Seerr is optional, so its failures
+ * come back as `error` for the caller to mention beside the library's results, never in their place.
+ * The previous term's hits stay until the new ones arrive, so the row does not blink per keystroke.
+ */
+export function useSeerrSearch(term: string) {
+  const connection = useQuery(seerrQueries.connection());
+  const search = useQuery({ ...seerrQueries.search(connection.data?.base, term), placeholderData: keepPreviousData });
+  const failed = connection.isError ? connection : search.isError ? search : undefined;
+  return {
+    results: (search.data ?? []).filter(({ mediaInfo }) => mediaInfo?.status !== MediaStatus.Available),
+    /** Seerr is set up and signed in, so search covers it too. */
+    connected: Boolean(connection.data),
+    /** The first answer is on its way, with nothing to show meanwhile. */
+    loading: connection.isLoading || search.isLoading,
+    fetching: connection.isFetching || search.isFetching,
+    error: failed?.error ?? null,
+    retry: () => failed?.refetch(),
+  };
+}
 
+/** Requestable search hits as a row of posters, each opening its request page. */
+export function SeerrResultsRow({ title, results }: { title: string; results: SeerrResult[] }) {
+  if (!results.length) return null;
   return (
     <View style={styles.row} scrollSnapOffset={ROW_SNAP_OFFSET}>
-      <Text style={[type.section, styles.title]}>Begär via Seerr</Text>
+      <Text style={[type.section, styles.title]}>{title}</Text>
       <FlatList
         horizontal
-        data={missing}
+        data={results}
         keyExtractor={({ mediaType, id }) => `${mediaType}-${id}`}
         renderItem={({ item }) => (
           <Card
@@ -71,20 +89,20 @@ const MINUTE_MS = 60_000;
 /** `25 min`, `3 h` or `4 d`: how long until `eta`, rounded to the unit that fits a card. */
 function formatTimeLeft(eta: Date) {
   const minutes = Math.max(1, Math.round((eta.getTime() - Date.now()) / MINUTE_MS));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t.home.minutes(minutes);
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
+  return hours < 48 ? t.home.hours(hours) : t.home.days(Math.round(hours / 24));
 }
 
 /** How far a requested title has come: downloading, waiting for its premiere, approval, or a release to grab. */
 function requestedCaption(media: RequestedMedia, details: SeerrDetails | undefined) {
   const download = downloadProgress(media.downloadStatus ?? []);
   if (download) {
-    const eta = download.eta && `${formatTimeLeft(download.eta)} kvar`;
-    return { badge: 'Hämtar', progress: download.percent, subtitle: [`${download.percent} %`, eta].filter(Boolean).join(' · ') };
+    const eta = download.eta && t.home.timeLeft(formatTimeLeft(download.eta));
+    return { badge: t.home.downloading, progress: download.percent, subtitle: [t.home.percent(download.percent), eta].filter(Boolean).join(' · ') };
   }
   const upcoming = details && upcomingLabel(details);
-  const badge = media.status === MediaStatus.Pending ? 'Begärd' : upcoming ? 'Kommer' : 'Söker';
+  const badge = media.status === MediaStatus.Pending ? t.home.requested : upcoming ? t.home.upcoming : t.home.searching;
   return { badge, subtitle: upcoming ?? (details && yearOf(details)) };
 }
 

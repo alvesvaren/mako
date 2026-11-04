@@ -5,14 +5,24 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { TextField } from '@/components/text-field';
+import { t } from '@/i18n';
+import { classifyError, describeProblem } from '@/lib/errors';
 import { checkQuickConnect, finishQuickConnect, findServer, startQuickConnect } from '@/lib/jellyfin/auth';
+import { useOnline } from '@/lib/network';
 import { signIn, useSession } from '@/lib/session';
 import { colors, space, type } from '@/theme';
 
 const POLL_MS = 2000;
 
+/** Our own errors already read well; network and HTTP failures are named by their cause. */
+function describeLoginError(error: Error, online: boolean) {
+  const problem = classifyError(error, online);
+  return problem === 'generic' ? error.message : describeProblem(problem).title;
+}
+
 export default function Login() {
   const session = useSession();
+  const online = useOnline();
   const [address, setAddress] = useState('');
 
   const connect = useMutation({
@@ -39,6 +49,10 @@ export default function Login() {
 
   if (session) return <Redirect href="/" />;
 
+  // While offline, React Query holds the connect and the polling until the network returns, so
+  // that is said instead of an error.
+  const problem = !online ? t.states.offlineTitle : connect.error ? describeLoginError(connect.error, online) : null;
+
   return (
     <View style={styles.screen}>
       <View style={styles.panel}>
@@ -48,22 +62,20 @@ export default function Login() {
 
         {pending ? (
           <>
-            <Text style={[type.body, styles.lead]}>
-              Öppna Jellyfin på telefonen → Inställningar → Quick Connect och ange koden. Ansluter till {pending.server.name}.
-            </Text>
+            <Text style={[type.body, styles.lead]}>{t.login.quickConnectSteps(pending.server.name)}</Text>
             <Text style={styles.code}>{pending.code}</Text>
             <View style={styles.status}>
               <ActivityIndicator color={colors.accent} />
-              <Text style={type.meta}>{poll.isError ? 'Tappade kontakten, försöker igen…' : 'Väntar på godkännande…'}</Text>
+              <Text style={type.meta}>{!online ? t.states.offlineTitle : poll.isError ? t.login.reconnecting : t.login.waiting}</Text>
             </View>
             <View style={styles.actions}>
-              <Button label="Ny kod" icon="refresh" onPress={() => connect.mutate(address)} />
-              <Button label="Byt server" onPress={() => connect.reset()} />
+              <Button label={t.login.newCode} icon="refresh" onPress={() => connect.mutate(address)} />
+              <Button label={t.login.changeServer} onPress={() => connect.reset()} />
             </View>
           </>
         ) : (
           <>
-            <Text style={[type.body, styles.lead]}>Ange adressen till din Jellyfin-server.</Text>
+            <Text style={[type.body, styles.lead]}>{t.login.intro}</Text>
             <TextField
               value={address}
               onChangeText={setAddress}
@@ -73,10 +85,10 @@ export default function Login() {
               keyboardType="url"
               returnKeyType="go"
             />
-            {connect.error ? <Text style={[type.meta, styles.error]}>{connect.error.message}</Text> : null}
+            {problem ? <Text style={[type.meta, online && styles.error]}>{problem}</Text> : null}
             <View style={styles.actions}>
               <Button
-                label={connect.isPending ? 'Ansluter…' : 'Fortsätt'}
+                label={connect.isPending ? t.login.connecting : t.login.continue}
                 icon="arrow-forward"
                 disabled={!address.trim() || connect.isPending}
                 onPress={() => connect.mutate(address)}
