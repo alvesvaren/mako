@@ -23,15 +23,7 @@ export function PosterGrid({ items, onSelect, onEndReached, header, footer }: Pr
       data={items}
       numColumns={columns}
       keyExtractor={({ Id }) => Id}
-      renderItem={({ item, index }) => (
-        <MediaCard
-          item={item}
-          variant="poster"
-          onPress={() => onSelect(item)}
-          hasTVPreferredFocus={!header && index === 0}
-          snapOffset={space.lg}
-        />
-      )}
+      renderItem={({ item }) => <MediaCard item={item} variant="poster" onPress={() => onSelect(item)} snapOffset={space.lg} />}
       ListHeaderComponent={header}
       ListFooterComponent={footer}
       columnWrapperStyle={columns > 1 ? styles.gridRow : undefined}

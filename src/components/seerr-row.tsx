@@ -1,26 +1,44 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 
-import { MediaStatus, seerrQueries, statusLabel, tmdbImage, upcomingLabel, type SeerrDetails, type SeerrResult } from '@/lib/seerr';
+import type { BaseItem } from '@/lib/jellyfin/api';
+import {
+  downloadProgress,
+  MediaStatus,
+  seerrQueries,
+  statusLabel,
+  tmdbImage,
+  upcomingLabel,
+  type RequestedMedia,
+  type SeerrDetails,
+  type SeerrResult,
+} from '@/lib/seerr';
 import { cardSize, motion, space, type } from '@/theme';
 
 import { Card } from './card';
 import { ROW_SNAP_OFFSET } from './row';
 
-type SeerrItem = SeerrResult | SeerrDetails;
-
 const stride = cardSize.poster.width + space.md;
 
-function SeerrRow({ title, items, subtitleFor }: { title: string; items: SeerrItem[]; subtitleFor: (item: SeerrItem) => string | undefined }) {
-  if (!items.length) return null;
+const openRequest = ({ mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) =>
+  router.push({ pathname: '/request', params: { mediaType, id: String(id) } });
+
+const yearOf = ({ releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate'>) => (releaseDate ?? firstAirDate)?.slice(0, 4);
+
+/** Seerr search results that are not already in the library. Renders nothing when Seerr is not set up. */
+export function SeerrSearchRow({ term }: { term: string }) {
+  const { data: connection } = useQuery(seerrQueries.connection());
+  const { data: results = [] } = useQuery(seerrQueries.search(connection?.base, term));
+  const missing = results.filter(({ mediaInfo }) => mediaInfo?.status !== MediaStatus.Available);
+  if (!missing.length) return null;
 
   return (
     <View style={styles.row} scrollSnapOffset={ROW_SNAP_OFFSET}>
-      <Text style={[type.section, styles.title]}>{title}</Text>
+      <Text style={[type.section, styles.title]}>Begär via Seerr</Text>
       <FlatList
         horizontal
-        data={items}
+        data={missing}
         keyExtractor={({ mediaType, id }) => `${mediaType}-${id}`}
         renderItem={({ item }) => (
           <Card
@@ -28,9 +46,9 @@ function SeerrRow({ title, items, subtitleFor }: { title: string; items: SeerrIt
             variant="poster"
             imageUri={tmdbImage(item.posterPath, 'w300')}
             title={item.title ?? item.name}
-            subtitle={subtitleFor(item)}
+            subtitle={yearOf(item)}
             badge={item.mediaInfo ? statusLabel[item.mediaInfo.status] : undefined}
-            onPress={() => router.push({ pathname: '/request', params: { mediaType: item.mediaType, id: String(item.id) } })}
+            onPress={() => openRequest(item)}
             snapOffset={space.gutter}
           />
         )}
@@ -47,25 +65,71 @@ function SeerrRow({ title, items, subtitleFor }: { title: string; items: SeerrIt
   );
 }
 
-const yearOf = (item: SeerrItem) => (item.releaseDate ?? item.firstAirDate)?.slice(0, 4);
-
-/** Seerr search results that are not already in the library. Renders nothing when Seerr is not set up. */
-export function SeerrSearchRow({ term }: { term: string }) {
-  const { data: connection } = useQuery(seerrQueries.connection());
-  const { data: results = [] } = useQuery(seerrQueries.search(connection?.base, term));
-  const missing = results.filter(({ mediaInfo }) => mediaInfo?.status !== MediaStatus.Available);
-  return <SeerrRow title="Begär via Seerr" items={missing} subtitleFor={yearOf} />;
+/** `14:32` today, otherwise `6 nov`. */
+function formatEta(eta: Date) {
+  return eta.toDateString() === new Date().toDateString()
+    ? eta.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
+    : eta.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
 }
 
-/** Requested titles on their way into the library, with the premiere or next air date when known. */
-export function SeerrUpcomingRow() {
+/** How far a requested title has come: downloading, waiting for its premiere, approval, or a release to grab. */
+function requestedCaption(media: RequestedMedia, details: SeerrDetails | undefined) {
+  const download = downloadProgress(media.downloadStatus ?? []);
+  if (download) {
+    const eta = download.eta && `klar ${formatEta(download.eta)}`;
+    return { badge: 'Hämtar', progress: download.percent, subtitle: [`${download.percent} %`, eta].filter(Boolean).join(' · ') };
+  }
+  const upcoming = details && upcomingLabel(details);
+  const badge = media.status === MediaStatus.Pending ? 'Begärd' : upcoming ? 'Kommer' : 'Söker';
+  return { badge, subtitle: upcoming ?? (details && yearOf(details)) };
+}
+
+type RequestedGridProps = {
+  mediaType: SeerrResult['mediaType'];
+  /** The library's own items; requests already among them are left out. */
+  owned: BaseItem[];
+};
+
+/** Requested titles of one media type that are not in the library yet, faded and marked with their progress. */
+export function SeerrRequestedGrid({ mediaType, owned }: RequestedGridProps) {
   const { data: connection } = useQuery(seerrQueries.connection());
-  const { data: upcoming = [] } = useQuery(seerrQueries.upcoming(connection?.base));
-  return <SeerrRow title="Snart tillgängligt" items={upcoming} subtitleFor={(item) => upcomingLabel(item) ?? yearOf(item)} />;
+  const { data: requested = [] } = useQuery(seerrQueries.requested(connection?.base));
+  const ownedTmdb = new Set(owned.flatMap(({ ProviderIds }) => ProviderIds?.Tmdb ?? []));
+  const missing = requested.filter((media) => media.mediaType === mediaType && !ownedTmdb.has(String(media.tmdbId)));
+  const details = useQueries({ queries: missing.map(({ tmdbId }) => seerrQueries.details(connection?.base, mediaType, tmdbId)) });
+  if (!missing.length) return null;
+
+  const cards = missing.map((media, index) => {
+    const info = details[index]?.data;
+    return { media, title: info?.title ?? info?.name, imageUri: tmdbImage(info?.posterPath, 'w300'), ...requestedCaption(media, info) };
+  });
+
+  return (
+    <View style={styles.section}>
+      <Text style={[type.section, styles.sectionTitle]}>På väg</Text>
+      <View style={styles.grid}>
+        {cards.map(({ media, ...card }) => (
+          <Card
+            key={media.tmdbId}
+            id={`${mediaType}-${media.tmdbId}`}
+            variant="poster"
+            dimmed
+            onPress={() => openRequest({ mediaType, id: media.tmdbId })}
+            snapOffset={space.lg}
+            {...card}
+          />
+        ))}
+      </View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   row: { marginBottom: space.lg },
   title: { marginLeft: space.gutter, marginBottom: space.sm },
   content: { paddingHorizontal: space.gutter, paddingVertical: space.sm, gap: space.md },
+  section: { marginTop: space.md },
+  sectionTitle: { marginBottom: space.md },
+  // Matches the poster grid above, so the faded cards continue its columns.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, rowGap: space.lg },
 });

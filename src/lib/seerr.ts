@@ -14,6 +14,13 @@ const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 /** Seerr's MediaStatus enum. */
 export const MediaStatus = { Unknown: 1, Pending: 2, Processing: 3, PartiallyAvailable: 4, Available: 5 } as const;
 
+const download = z.object({ size: z.number(), sizeLeft: z.number(), estimatedCompletionTime: z.string().nullish() });
+
+export type Download = z.infer<typeof download>;
+
+/** Seerr's record of a title: its status and, while Radarr/Sonarr fetch it, the active downloads. */
+const mediaInfo = z.object({ status: z.number(), downloadStatus: z.array(download).nullish() });
+
 const searchResult = z.object({
   id: z.number(),
   mediaType: z.string(),
@@ -24,7 +31,7 @@ const searchResult = z.object({
   backdropPath: z.string().nullish(),
   releaseDate: z.string().nullish(),
   firstAirDate: z.string().nullish(),
-  mediaInfo: z.object({ status: z.number() }).nullish(),
+  mediaInfo: mediaInfo.nullish(),
 });
 
 export type SeerrResult = z.infer<typeof searchResult> & { mediaType: 'movie' | 'tv' };
@@ -116,31 +123,29 @@ const details = searchResult.omit({ mediaType: true }).extend({
   nextEpisodeToAir: episodeRef.nullish(),
 });
 
-export type SeerrDetails = z.infer<typeof details> & { mediaType: SeerrResult['mediaType'] };
+export type SeerrDetails = z.infer<typeof details>;
 
 const requestPage = z.object({
-  results: z.array(z.object({ media: z.object({ tmdbId: z.number(), mediaType: z.enum(['movie', 'tv']) }) })),
+  results: z.array(z.object({ media: mediaInfo.extend({ tmdbId: z.number(), mediaType: z.enum(['movie', 'tv']) }) })),
 });
 
-const UPCOMING_LIMIT = 20;
+export type RequestedMedia = z.infer<typeof requestPage>['results'][number]['media'];
+
+const REQUESTED_LIMIT = 40;
+const DOWNLOAD_POLL_MS = 30_000;
 
 /**
  * Requested titles that are not in the library yet: awaiting approval, downloading, or not released.
  * Seerr's `unavailable` filter keeps pending and approved requests whose media is not fully available.
  * Users without permission to see others' requests get only their own.
  */
-async function fetchUpcoming(base: string, signal: AbortSignal): Promise<SeerrDetails[]> {
+async function fetchRequested(base: string, signal: AbortSignal) {
   const { results } = await seerr(base, 'request', requestPage, {
-    query: { take: UPCOMING_LIMIT * 2, skip: 0, filter: 'unavailable', sort: 'added' },
+    query: { take: REQUESTED_LIMIT, skip: 0, filter: 'unavailable', sort: 'added' },
     signal,
   });
   const unique = new Map(results.map(({ media }) => [`${media.mediaType}-${media.tmdbId}`, media]));
-  const settled = await Promise.allSettled(
-    [...unique.values()]
-      .slice(0, UPCOMING_LIMIT)
-      .map(async ({ mediaType, tmdbId }) => ({ ...(await seerr(base, `${mediaType}/${tmdbId}`, details, { signal })), mediaType })),
-  );
-  return settled.flatMap((result) => (result.status === 'fulfilled' && result.value.mediaInfo?.status !== MediaStatus.Available ? [result.value] : []));
+  return [...unique.values()].filter(({ status }) => status !== MediaStatus.Available);
 }
 
 export const seerrQueries = {
@@ -168,12 +173,13 @@ export const seerrQueries = {
       queryFn: ({ signal }) => seerr(base ?? '', `${mediaType}/${id}`, details, { signal }),
     }),
 
-  upcoming: (base: string | undefined) =>
+  /** Polled while anything downloads, so progress stays current. */
+  requested: (base: string | undefined) =>
     queryOptions({
-      queryKey: ['seerr', 'upcoming', base],
+      queryKey: ['seerr', 'requested', base],
       enabled: Boolean(base),
-      staleTime: 5 * 60 * 1000,
-      queryFn: ({ signal }) => fetchUpcoming(base ?? '', signal),
+      queryFn: ({ signal }) => fetchRequested(base ?? '', signal),
+      refetchInterval: ({ state }) => (state.data?.some(({ downloadStatus }) => downloadStatus?.length) ? DOWNLOAD_POLL_MS : false),
     }),
 };
 
@@ -200,6 +206,15 @@ export function upcomingLabel({ nextEpisodeToAir: next, releaseDate, firstAirDat
   const release = releaseDate ?? firstAirDate;
   if (release && notPast(release)) return `Premiär ${formatDay(release)}`;
   return undefined;
+}
+
+/** Combined progress of a title's downloads, and when the last one should finish. */
+export function downloadProgress(downloads: Download[]) {
+  const size = downloads.reduce((sum, { size }) => sum + size, 0);
+  if (!size) return undefined;
+  const left = downloads.reduce((sum, { sizeLeft }) => sum + sizeLeft, 0);
+  const finishes = downloads.flatMap(({ estimatedCompletionTime: eta }) => (eta ? [new Date(eta).getTime()] : []));
+  return { percent: Math.round(((size - left) / size) * 100), eta: finishes.length ? new Date(Math.max(...finishes)) : undefined };
 }
 
 export function requestMedia(base: string, { mediaType, id }: Pick<SeerrResult, 'mediaType' | 'id'>) {
