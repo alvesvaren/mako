@@ -41,3 +41,15 @@ export function formatBytes(bytes: number, locale: string) {
   const value = bytes / 1000 ** exponent;
   return `${decimal(value, locale, value < 100 && exponent > 1 ? 1 : 0)} ${units[exponent]}`;
 }
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** Overviews from metadata providers can carry HTML (`<br>`, `<i>`, `&amp;`); this keeps the text. */
+export function plainText(html: string) {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(\w+);/g, (entity, name: string) => ENTITIES[name.toLowerCase()] ?? entity)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

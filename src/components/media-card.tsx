@@ -25,13 +25,26 @@ function captions(item: BaseItem, variant: Variant) {
   return { title: item.Name, subtitle: item.ProductionYear?.toString() };
 }
 
+/**
+ * A bar for playback in progress; for a series or season, the episodes still unwatched once some are.
+ * Jellyfin's PlayedPercentage on those is the share of episodes watched, which as a bar reads like a
+ * position in a video.
+ */
+const FOLDERS = new Set(['Series', 'Season', 'BoxSet']);
+
+export function progressOf({ Type, UserData }: BaseItem) {
+  if (!FOLDERS.has(Type ?? '')) return { progress: UserData?.PlayedPercentage ?? 0 };
+  const started = (UserData?.PlayedPercentage ?? 0) > 0;
+  return { progress: 0, unwatched: started && !UserData?.Played ? (UserData?.UnplayedItemCount ?? undefined) : undefined };
+}
+
 export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected }: Props) {
   return (
     <Card
       id={item.Id}
       variant={variant}
       imageUri={imageFor[variant](item, cardSize[variant])}
-      progress={item.UserData?.PlayedPercentage ?? 0}
+      {...progressOf(item)}
       watched={Boolean(item.UserData?.Played)}
       onPress={onPress}
       onFocus={onFocus}

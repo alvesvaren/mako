@@ -1,5 +1,4 @@
 import type { PlayerError } from 'expo-video';
-import { router } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -20,14 +19,13 @@ type FailureProps = {
   onRetry?: () => void;
 };
 
-/** A shared state view over the (frozen) picture, with retry and back side by side. */
+/** A shared state view over the (frozen) picture, with retry. Back on the remote leaves. */
 function Failure({ icon, title, message, tone, onRetry }: FailureProps) {
   return (
     <View style={styles.screen}>
       <StateView icon={icon} title={title} message={message} tone={tone} />
       <View style={styles.actions}>
         {onRetry ? <Button icon="refresh" label={t.common.retry} onPress={onRetry} hasTVPreferredFocus /> : null}
-        <Button icon="arrow-back" label={t.common.back} onPress={() => router.back()} hasTVPreferredFocus={!onRetry} />
       </View>
     </View>
   );

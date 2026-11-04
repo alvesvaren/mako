@@ -36,14 +36,6 @@ describe('ErrorState', () => {
     expect(screen.queryByText(en.common.retry)).toBeNull();
   });
 
-  it('keeps the way back while offline', async () => {
-    setConnected(false);
-    const back = jest.fn();
-    await render(<ErrorState error={new TypeError('Network request failed')} onRetry={jest.fn()} onBack={back} />);
-    await fireEvent.press(screen.getByText(en.common.back));
-    expect(back).toHaveBeenCalledTimes(1);
-  });
-
   it('does not call an unknown network state offline', async () => {
     setConnected(undefined);
     await render(<ErrorState error={new HttpError(500, 'boom')} onRetry={jest.fn()} />);

@@ -1,4 +1,4 @@
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { cardSize, motion, space, type } from '@/theme';
@@ -30,6 +30,8 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
   return (
     <View style={styles.row} scrollSnapOffset={snapOffset}>
       <Text style={[type.section, styles.title]}>{title}</Text>
+      {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
+      <TVFocusGuideView trapFocusLeft trapFocusRight>
       <FlatList
         horizontal
         data={items}
@@ -55,6 +57,7 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
         windowSize={5}
         removeClippedSubviews
       />
+      </TVFocusGuideView>
     </View>
   );
 }

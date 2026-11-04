@@ -75,7 +75,7 @@ type TabsProps = {
  */
 function Tabs({ views, shown, onShow, focusShown }: TabsProps) {
   return (
-    <TVFocusGuideView autoFocus style={styles.tabs} scrollSnapOffset={space.lg}>
+    <TVFocusGuideView autoFocus trapFocusLeft trapFocusRight style={styles.tabs} scrollSnapOffset={space.lg}>
       <Button icon="home-outline" label={t.home.homeTab} selected={!shown} onPress={() => onShow(undefined)} hasTVPreferredFocus={focusShown && !shown} />
       {views.map(({ Id, Name, CollectionType }) => (
         <Button

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import { t } from '@/i18n';
 import type { BaseItem } from '@/lib/jellyfin/api';
@@ -55,6 +55,8 @@ export function SeerrResultsRow({ title, results }: { title: string; results: Se
   return (
     <View style={styles.row} scrollSnapOffset={ROW_SNAP_OFFSET}>
       <Text style={[type.section, styles.title]}>{title}</Text>
+      {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
+      <TVFocusGuideView trapFocusLeft trapFocusRight>
       <FlatList
         horizontal
         data={results}
@@ -80,6 +82,7 @@ export function SeerrResultsRow({ title, results }: { title: string; results: Se
         windowSize={5}
         removeClippedSubviews
       />
+      </TVFocusGuideView>
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import { formatBitrate, formatBytes, formatClock } from '@/lib/format';
+import { formatBitrate, formatBytes, formatClock, plainText } from '@/lib/format';
 import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 
 type Format = typeof import('@/lib/format');
@@ -106,5 +106,20 @@ describe('formatBytes', () => {
   it('stops at terabytes', () => {
     expect(plain(formatBytes(12_000_000_000_000_000, 'en-US'))).toBe('12,000 TB');
     expect(plain(formatBytes(12_000_000_000_000_000, 'sv-SE'))).toBe('12 000 TB');
+  });
+});
+
+describe('plainText', () => {
+  it('turns line breaks into newlines and drops other tags', () => {
+    expect(plainText('Abe Tsukasa.<br>Elf mage <i>Frieren</i>')).toBe('Abe Tsukasa.\nElf mage Frieren');
+    expect(plainText('One<br/>Two<BR />Three')).toBe('One\nTwo\nThree');
+  });
+
+  it('decodes common entities and leaves unknown ones', () => {
+    expect(plainText('Tom &amp; Jerry &quot;live&quot; &foo;')).toBe('Tom & Jerry "live" &foo;');
+  });
+
+  it('collapses runs of blank lines and trims', () => {
+    expect(plainText('<br><br>A<br><br><br><br>B<br>')).toBe('A\n\nB');
   });
 });

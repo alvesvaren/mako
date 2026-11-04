@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Fragment, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { LoadingState } from '@/components/loading-state';
@@ -12,7 +12,7 @@ import { RequestSeasonsButton } from '@/components/request-seasons-button';
 import { Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { t } from '@/i18n';
-import { formatClock, formatRating, formatRuntime } from '@/lib/format';
+import { formatClock, formatRating, formatRuntime, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries } from '@/lib/jellyfin/library';
@@ -71,7 +71,7 @@ export default function ItemScreen() {
   return (
     <View style={styles.screen}>
       {error || isPaused ? (
-        <ErrorState error={error} onRetry={refetch} onBack={router.back} server={getSession()?.server} autoFocus />
+        <ErrorState error={error} onRetry={refetch} server={getSession()?.server} autoFocus />
       ) : (
         <LoadingState fill />
       )}
@@ -116,13 +116,15 @@ function Backdrop({ uri }: { uri: string | undefined }) {
     <View style={StyleSheet.absoluteFill} pointerEvents="none" renderToHardwareTextureAndroid>
       {uri ? <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} /> : null}
       <LinearGradient
-        colors={['rgba(11,11,13,0.97)', 'rgba(11,11,13,0.75)', 'rgba(11,11,13,0.1)']}
+        // Pure black, not the background's blue-grey: grey scrims wash the artwork into the grey
+        // buttons, and black keeps them standing out.
+        colors={['rgba(0,0,0,0.95)', 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.1)']}
         locations={[0, 0.45, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
         style={StyleSheet.absoluteFill}
       />
-      <LinearGradient colors={['transparent', colors.bg]} locations={[0.5, 1]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={['transparent', 'black']} locations={[0.5, 1]} style={StyleSheet.absoluteFill} />
     </View>
   );
 }
@@ -183,7 +185,7 @@ function ItemDetails({ item, onPick }: ItemDetailsProps) {
           )}
           <Meta item={item} />
           <Text style={[type.body, styles.overview, !item.Overview && styles.noOverview]} numberOfLines={4}>
-            {item.Overview || t.item.noOverview}
+            {item.Overview ? plainText(item.Overview) : t.item.noOverview}
           </Text>
           {item.Type === 'Series' ? <SeriesActions series={item} {...actions} /> : <PlayActions item={item} {...actions} />}
         </View>
@@ -261,11 +263,14 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
     <View style={styles.seasons} scrollSnapAlign="end">
       {seasons && seasonId ? (
         <>
+          {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
+          <TVFocusGuideView trapFocusLeft trapFocusRight>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTabs}>
             {seasons.map((season) => (
               <Button key={season.Id} label={seasonName(season)} selected={season.Id === seasonId} onPress={() => setChosen(season.Id)} onFocus={onFocus} />
             ))}
           </ScrollView>
+          </TVFocusGuideView>
           <Episodes key={seasonId} seriesId={seriesId} seasonId={seasonId} currentEpisode={currentEpisode} onSelect={onSelect} onFocus={onFocus} />
         </>
       ) : seasons ? (

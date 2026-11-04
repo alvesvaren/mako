@@ -7,7 +7,7 @@ export const item = defineStrings({
     /** `episode` is a label such as "S1:E3". */
     playEpisode: (episode: string) => `Play ${episode}`,
     /** `position` is a clock time such as "12:34". */
-    resume: (position: string) => `Resume ${position}`,
+    resume: (position: string) => `Resume from ${position}`,
     fromStart: 'Start over',
     episodes: 'Episodes',
     season: (number: number) => `Season ${number}`,
@@ -21,7 +21,7 @@ export const item = defineStrings({
   sv: {
     play: 'Spela',
     playEpisode: (episode: string) => `Spela ${episode}`,
-    resume: (position: string) => `Fortsätt ${position}`,
+    resume: (position: string) => `Fortsätt från ${position}`,
     fromStart: 'Från början',
     episodes: 'Avsnitt',
     season: (number: number) => `Säsong ${number}`,

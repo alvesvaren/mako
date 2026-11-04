@@ -135,7 +135,7 @@ function RequestDetails({ base, user, media, mediaType, id }: DetailsProps) {
   return (
     <View style={styles.screen}>
       {backdrop ? <Image source={backdrop} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
-      <LinearGradient colors={['rgba(11,11,13,0.97)', 'rgba(11,11,13,0.8)']} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={['rgba(0,0,0,0.95)', 'rgba(0,0,0,0.8)']} style={StyleSheet.absoluteFill} />
       <View style={[styles.content, bySeason && styles.contentWide]}>
         {poster ? <Image source={poster} style={[bySeason ? POSTER_SMALL : POSTER, styles.poster]} contentFit="cover" /> : null}
         <View style={styles.info}>
@@ -162,9 +162,7 @@ function RequestDetails({ base, user, media, mediaType, id }: DetailsProps) {
                 hasTVPreferredFocus
                 onFocus={calm}
               />
-            ) : (
-              <Button label={t.common.back} onPress={() => router.back()} hasTVPreferredFocus={!startInList} onFocus={calm} />
-            )}
+            ) : null}
             {canWithdraw ? (
               <Button
                 icon="close"

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import { t } from '@/i18n';
 import { formatDay, type SeasonEntry, type SeasonState } from '@/lib/seerr';
@@ -104,8 +104,10 @@ export function SeasonPicker({ seasons, picked, onToggle, disabled, autoFocus, o
     <View style={styles.panel}>
       <Text style={type.section}>{t.request.seasons}</Text>
       {anyRequestable ? <Text style={type.caption}>{t.request.pickHint}</Text> : null}
+      {/* Down past the last season, or up past the first, stays in the list. */}
+      <TVFocusGuideView style={styles.list} trapFocusUp trapFocusDown trapFocusRight>
       <ScrollView
-        style={styles.list}
+        style={styles.listScroll}
         contentContainerStyle={styles.listContent}
         // Keeps the next row in view while moving through the list, so it is clear there is more.
         snapToAlignment="item"
@@ -125,6 +127,7 @@ export function SeasonPicker({ seasons, picked, onToggle, disabled, autoFocus, o
           />
         ))}
       </ScrollView>
+      </TVFocusGuideView>
     </View>
   );
 }
@@ -132,7 +135,8 @@ export function SeasonPicker({ seasons, picked, onToggle, disabled, autoFocus, o
 const styles = StyleSheet.create({
   panel: { width: 280, maxHeight: 440, gap: space.xs },
   // Shrinks to the panel's max height, so a long list scrolls instead of overflowing the screen.
-  list: { marginTop: space.sm, flexGrow: 0, flexShrink: 1 },
+  list: { marginTop: space.sm, flexShrink: 1 },
+  listScroll: { flexGrow: 0 },
   listContent: { gap: space.xs },
   row: {
     flexDirection: 'row',
