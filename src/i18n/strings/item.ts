@@ -1,6 +1,35 @@
 import { defineStrings } from '../define';
 
+/** The details page of a movie, series or episode. */
 export const item = defineStrings({
-  en: {},
-  sv: {},
+  en: {
+    play: 'Play',
+    /** `episode` is a label such as "S1:E3". */
+    playEpisode: (episode: string) => `Play ${episode}`,
+    /** `position` is a clock time such as "12:34". */
+    resume: (position: string) => `Resume ${position}`,
+    fromStart: 'Start over',
+    episodes: 'Episodes',
+    season: (number: number) => `Season ${number}`,
+    untitled: 'Untitled',
+    noOverview: 'No description.',
+    runtime: (hours: number, minutes: number) => (hours ? `${hours} h ${minutes} min` : `${minutes} min`),
+    noSeasonsTitle: 'No seasons yet',
+    noSeasonsMessage: 'The server has no episodes of this series.',
+    noEpisodesTitle: 'No episodes in this season',
+  },
+  sv: {
+    play: 'Spela',
+    playEpisode: (episode: string) => `Spela ${episode}`,
+    resume: (position: string) => `Fortsätt ${position}`,
+    fromStart: 'Från början',
+    episodes: 'Avsnitt',
+    season: (number: number) => `Säsong ${number}`,
+    untitled: 'Namnlös',
+    noOverview: 'Ingen beskrivning.',
+    runtime: (hours: number, minutes: number) => (hours ? `${hours} h ${minutes} min` : `${minutes} min`),
+    noSeasonsTitle: 'Inga säsonger ännu',
+    noSeasonsMessage: 'Servern har inga avsnitt av den här serien.',
+    noEpisodesTitle: 'Inga avsnitt i den här säsongen',
+  },
 });
