@@ -6,7 +6,7 @@ Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.
 - Seerr is found automatically (Streamyfin plugin config → manual address in Settings → Jellyfin host on :5055) and signed in without a password by approving a Seerr-initiated Quick Connect request with the app's own Jellyfin token.
 - ASS/SSA subtitles are rendered by libass through [ass-media](https://github.com/peerless2012/libass-android), the same setup as the Fladder client. expo-video is patched (`patches/expo-video@58.0.13.patch`) to build its ExoPlayer and MKV extractor with it, and is built from source (`expo.autolinking.android.buildFromSource` in `package.json`) because SDK 58 otherwise links a prebuilt AAR that ignores the patch.
 - Titles requested in Seerr but not yet in the library (awaiting approval, downloading, or unreleased) show up as *Snart tillgängligt* at the bottom of the home screen, with the premiere or next episode's air date when TMDB has one.
-- The device profile in `src/lib/jellyfin/playback.ts` targets MediaTek TV SoCs (HEVC/AV1/VP9/Dolby Vision, AC3/EAC3/DTS), so most files direct-play.
+- The device profile (`src/lib/jellyfin/device-profile.ts`) is built from what the TV reports through a local native module (`modules/mako-codecs`): hardware video decoders with their max size and 10-bit support, audio decoders, HDMI passthrough (AC3/EAC3/DTS/TrueHD to a receiver) and the display's HDR formats. Jellyfin then transcodes or tone-maps only what the TV really can't handle. Without the module it falls back to a MediaTek-tuned profile.
 
 ## Develop
 

@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
+import { getCapabilities } from '../../../modules/mako-codecs';
 import { z } from 'zod';
 
 import { t } from '@/i18n';
@@ -6,53 +7,9 @@ import { t } from '@/i18n';
 import { playMethodOf, type PlayMethod } from '../playback-info';
 import { getDeviceId, requireSession } from '../session';
 import { api, buildUrl, TICKS_PER_SECOND } from './api';
+import { buildDeviceProfile, MAX_BITRATE } from './device-profile';
 
 export type { PlayMethod } from '../playback-info';
-
-const MAX_BITRATE = 120_000_000;
-
-const embedded = (formats: string[]) => formats.map((Format) => ({ Format, Method: 'Embed' }));
-
-/**
- * Tuned for Media3 on MediaTek TV SoCs: hardware HEVC/AV1/VP9/Dolby Vision and AC3/EAC3/DTS decoders,
- * so nearly everything direct-plays and the server only remuxes or transcodes as a fallback.
- */
-const DEVICE_PROFILE = {
-  Name: 'Mako Android TV',
-  MaxStreamingBitrate: MAX_BITRATE,
-  MaxStaticBitrate: MAX_BITRATE,
-  DirectPlayProfiles: [
-    {
-      Type: 'Video',
-      Container: 'mp4,m4v,mkv,webm,mov,ts,m2ts',
-      VideoCodec: 'h264,hevc,vp9,av1,mpeg4,mpeg2video',
-      AudioCodec: 'aac,mp3,ac3,eac3,dts,flac,opus,vorbis,alac,pcm_s16le,pcm_s24le',
-    },
-  ],
-  TranscodingProfiles: [
-    {
-      Type: 'Video',
-      Container: 'ts',
-      Protocol: 'hls',
-      Context: 'Streaming',
-      VideoCodec: 'hevc,h264',
-      AudioCodec: 'eac3,ac3,aac',
-      MaxAudioChannels: '6',
-      MinSegments: 1,
-      BreakOnNonKeyFrames: true,
-    },
-  ],
-  ContainerProfiles: [],
-  CodecProfiles: [],
-  // Text subtitles outside the container arrive as files the app renders itself (other text formats
-  // are converted to SRT by the server); without that the server would burn them in and transcode.
-  SubtitleProfiles: [
-    ...embedded(['srt', 'subrip', 'ass', 'ssa', 'vtt', 'webvtt', 'pgssub']),
-    ...['srt', 'subrip', 'vtt', 'webvtt'].map((Format) => ({ Format, Method: 'External' })),
-    { Format: 'dvdsub', Method: 'Encode' },
-    { Format: 'dvbsub', Method: 'Encode' },
-  ],
-};
 
 const mediaStream = z.object({
   Type: z.string(),
@@ -168,7 +125,8 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
     query: { userId },
     body: {
       UserId: userId,
-      DeviceProfile: DEVICE_PROFILE,
+      // Read per stream: the HDMI sink (a receiver switched on or off) changes what passes through.
+      DeviceProfile: buildDeviceProfile(getCapabilities()),
       MaxStreamingBitrate: MAX_BITRATE,
       StartTimeTicks: Math.round(startSeconds * TICKS_PER_SECOND),
       AutoOpenLiveStream: true,
