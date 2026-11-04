@@ -10,16 +10,20 @@ import { ActivityIndicator, Animated, BackHandler, StyleSheet, Text, TVFocusGuid
 
 import { Button } from '@/components/button';
 import { ControlBar } from '@/components/player/control-bar';
+import { PlaybackFailure, StreamFailure } from '@/components/player/failure';
 import { usePlaybackReporting, usePlayer, useScrub, useTracks } from '@/components/player/hooks';
+import { PlaybackInfo } from '@/components/player/playback-info';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { Timeline, type TimelineRef } from '@/components/player/timeline';
 import { TrackMenu } from '@/components/player/track-menu';
 import { useFade } from '@/hooks/motion';
+import { t } from '@/i18n';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries, type Segment, type SegmentType } from '@/lib/jellyfin/library';
-import { playbackQueries, type Stream } from '@/lib/jellyfin/playback';
+import { playbackQueries, sessionQueries, type Stream } from '@/lib/jellyfin/playback';
 import { trickplayOf } from '@/lib/jellyfin/trickplay';
 import { onRemoteCommand } from '@/lib/jellyfin/remote';
+import { liveDeliveryOf } from '@/lib/playback-info';
 import { streamyfinQueries } from '@/lib/streamyfin';
 import { colors, space, type } from '@/theme';
 
@@ -47,16 +51,19 @@ const SEEK_KEYS: Record<string, number> = {
 const HOLD_KEYS: Record<string, 1 | -1> = { longLeft: -1, longRight: 1 };
 
 const SKIP_LABELS: Record<SegmentType, string> = {
-  Intro: 'Hoppa över intro',
-  Recap: 'Hoppa över sammanfattning',
-  Preview: 'Hoppa över förhandstitt',
-  Commercial: 'Hoppa över reklam',
-  Outro: 'Hoppa över eftertexter',
-  Unknown: 'Hoppa över',
+  Intro: t.player.skipIntro,
+  Recap: t.player.skipRecap,
+  Preview: t.player.skipPreview,
+  Commercial: t.player.skipCommercial,
+  Outro: t.player.skipOutro,
+  Unknown: t.player.skip,
 };
 
 /** Which part of the overlay holds focus; it decides what the remote's keys do. */
 type FocusArea = 'timeline' | 'controls' | 'skip';
+
+/** The side panel that is open, if any. */
+type Panel = 'tracks' | 'info';
 
 export default function PlayerScreen() {
   const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
@@ -66,7 +73,8 @@ export default function PlayerScreen() {
   // remount the player mid-playback.
   const stream = useQuery({ ...playbackQueries.stream(id, startSeconds), staleTime: Infinity });
 
-  if (stream.error) return <Failure message={stream.error.message} />;
+  // Paused means offline: React Query holds the request until the network is back.
+  if (stream.error || (!stream.data && stream.isPaused)) return <StreamFailure error={stream.error} onRetry={() => stream.refetch()} />;
   if (!stream.data) return <Loading />;
   return <Player key={stream.data.playSessionId ?? stream.data.uri} stream={stream.data} startSeconds={startSeconds} item={item} />;
 }
@@ -79,22 +87,16 @@ function Loading() {
   );
 }
 
-function Failure({ message }: { message: string }) {
-  return (
-    <View style={[styles.center, { gap: space.md }]}>
-      <Text style={type.body}>Kunde inte spela upp: {message}</Text>
-      <Button label="Tillbaka" onPress={() => router.back()} hasTVPreferredFocus />
-    </View>
-  );
-}
-
 function playEpisode(episode: BaseItem) {
   router.replace({ pathname: '/player/[id]', params: { id: episode.Id, start: String(resumeSeconds(episode)) } });
 }
 
 function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: number; item: BaseItem | undefined }) {
-  const player = usePlayer(stream, startSeconds);
+  const { player, failure, retry } = usePlayer(stream, startSeconds);
   usePlaybackReporting(player, stream, startSeconds);
+  // Never fetched here: the info panel asks the server, and the badge corrects itself from that.
+  const { data: live } = useQuery({ ...sessionQueries.transcoding(stream), enabled: false });
+  const delivery = liveDeliveryOf(stream.delivery, live);
   // Unknown until the item loads; null for anything but an episode.
   const tracks = useTracks(player, stream, item ? (item.SeriesId ?? null) : undefined);
 
@@ -112,7 +114,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     bufferedPosition: 0,
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
-  const { status, error } = useEvent(player, 'statusChange', { status: player.status });
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
   const { duration } = useEvent(player, 'sourceLoad', {
     videoSource: null,
     duration: player.duration,
@@ -139,7 +141,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     if (segment.type === 'Outro' && next) return playEpisode(next);
     player.currentTime = segment.end;
   };
-  const skipLabel = (segment: Segment) => (segment.type === 'Outro' && next ? 'Nästa avsnitt' : SKIP_LABELS[segment.type]);
+  const skipLabel = (segment: Segment) => (segment.type === 'Outro' && next ? t.player.nextEpisode : SKIP_LABELS[segment.type]);
 
   const autoSkipped = useRef(new Set<string>());
   useEventListener(player, 'timeUpdate', ({ currentTime: at }) => {
@@ -151,7 +153,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   useEventListener(player, 'playToEnd', () => (next ? playEpisode(next) : router.back()));
 
   const [visible, setVisible] = useState(true);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
   const focusArea = useRef<FocusArea>('timeline');
   const timelineRef = useRef<TimelineRef>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -183,20 +185,26 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
 
   const togglePlay = () => (player.playing ? player.pause() : player.play());
 
-  const openMenu = () => {
+  const openPanel = (which: Panel) => {
     clearTimeout(idleTimer.current);
-    setMenuOpen(true);
+    setPanel(which);
   };
-  const closeMenu = () => {
-    setMenuOpen(false);
+  const closePanel = () => {
+    setPanel(null);
     focusTimeline();
+    poke();
+  };
+  const retryPlayback = () => {
+    setPanel(null);
+    retry();
     poke();
   };
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (menuOpen) {
-        closeMenu();
+      if (failure) return false;
+      if (panel) {
+        closePanel();
         return true;
       }
       if (!visible || !isPlaying) return false;
@@ -212,7 +220,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
     const hold = HOLD_KEYS[event.eventType];
     // Released wherever focus went, so a sweep never keeps running.
     if (hold && !keyDown) scrub.endHold();
-    if (menuOpen) return;
+    if (panel || failure) return;
     if (hold) {
       poke();
       if (keyDown && focusArea.current === 'timeline') scrub.startHold(hold);
@@ -248,7 +256,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   );
 
   // The overlay stays mounted while hidden so focus (and with it the keys' meaning) survives.
-  const chrome = useFade(!menuOpen && (visible || !isPlaying || scrubbing));
+  const chrome = useFade(!panel && (visible || !isPlaying || scrubbing));
 
   const title = item?.Type === 'Episode' ? `${item.SeriesName} · ${episodeLabel(item) ?? ''}` : item?.Name;
   const subtitle = item?.Type === 'Episode' ? item.Name : item?.ProductionYear?.toString();
@@ -264,64 +272,66 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
           <ActivityIndicator size="large" color={colors.accent} />
         </View>
       ) : null}
-      {status === 'error' ? (
-        <View style={[StyleSheet.absoluteFill, styles.center]}>
-          <Text style={type.body}>{error?.message ?? 'Uppspelningen misslyckades'}</Text>
-        </View>
-      ) : null}
-
       {/*
         Android only routes remote keys into React while a view inside it holds focus, and moves
         focus on key-down before the key-up reaches JS, so focus is trapped inside the overlay.
+        A failure replaces it, so the remote cannot wander into hidden controls.
       */}
-      <TVFocusGuideView style={styles.overlay} pointerEvents="box-none" trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>
-        <Animated.View style={[styles.chrome, { opacity: chrome.opacity }]} pointerEvents="box-none">
-          <LinearGradient colors={['transparent', 'rgba(0,0,0,0.88)']} style={styles.gradient}>
-            <View style={styles.titleRow}>
-              {!isPlaying && status === 'readyToPlay' ? <Ionicons name="pause" size={20} color={colors.text} /> : null}
-              <Text style={type.title} numberOfLines={1}>
-                {title}
-              </Text>
-            </View>
-            {subtitle ? <Text style={type.meta}>{subtitle}</Text> : null}
-            <View style={styles.timeline}>
-              <Timeline
-                ref={timelineRef}
-                position={position}
-                duration={duration}
-                segments={segments}
-                scrubbing={scrubbing}
-                trickplay={trickplay}
+      {failure ? (
+        <PlaybackFailure error={failure} onRetry={retryPlayback} />
+      ) : (
+        <TVFocusGuideView style={styles.overlay} pointerEvents="box-none" trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>
+          <Animated.View style={[styles.chrome, { opacity: chrome.opacity }]} pointerEvents="box-none">
+            <LinearGradient colors={['transparent', 'rgba(0,0,0,0.88)']} style={styles.gradient}>
+              <View style={styles.titleRow}>
+                {!isPlaying && status === 'readyToPlay' ? <Ionicons name="pause" size={20} color={colors.text} /> : null}
+                <Text style={type.title} numberOfLines={1}>
+                  {title}
+                </Text>
+              </View>
+              {subtitle ? <Text style={type.meta}>{subtitle}</Text> : null}
+              <View style={styles.timeline}>
+                <Timeline
+                  ref={timelineRef}
+                  position={position}
+                  duration={duration}
+                  segments={segments}
+                  scrubbing={scrubbing}
+                  trickplay={trickplay}
+                  hasTVPreferredFocus
+                  onFocus={() => (focusArea.current = 'timeline')}
+                  onPress={togglePlay}
+                />
+              </View>
+              <ControlBar
+                playing={isPlaying}
+                onPrevious={previous && (() => playEpisode(previous))}
+                onNext={next && (() => playEpisode(next))}
+                onTogglePlay={togglePlay}
+                delivery={delivery}
+                onTracks={() => openPanel('tracks')}
+                onInfo={() => openPanel('info')}
+                onFocus={() => (focusArea.current = 'controls')}
+              />
+            </LinearGradient>
+          </Animated.View>
+  
+          {promptSegment && !panel ? (
+            <View style={styles.skip}>
+              <Button
+                icon="play-forward"
+                label={skipLabel(promptSegment)}
                 hasTVPreferredFocus
-                onFocus={() => (focusArea.current = 'timeline')}
-                onPress={togglePlay}
+                onFocus={() => (focusArea.current = 'skip')}
+                onPress={() => skip(promptSegment)}
               />
             </View>
-            <ControlBar
-              playing={isPlaying}
-              onPrevious={previous && (() => playEpisode(previous))}
-              onNext={next && (() => playEpisode(next))}
-              onTogglePlay={togglePlay}
-              onTracks={openMenu}
-              onFocus={() => (focusArea.current = 'controls')}
-            />
-          </LinearGradient>
-        </Animated.View>
+          ) : null}
+        </TVFocusGuideView>
+      )}
 
-        {promptSegment && !menuOpen ? (
-          <View style={styles.skip}>
-            <Button
-              icon="play-forward"
-              label={skipLabel(promptSegment)}
-              hasTVPreferredFocus
-              onFocus={() => (focusArea.current = 'skip')}
-              onPress={() => skip(promptSegment)}
-            />
-          </View>
-        ) : null}
-      </TVFocusGuideView>
-
-      {menuOpen ? <TrackMenu tracks={tracks} onClose={closeMenu} /> : null}
+      {panel === 'tracks' && !failure ? <TrackMenu tracks={tracks} onClose={closePanel} /> : null}
+      {panel === 'info' && !failure ? <PlaybackInfo stream={stream} selection={tracks.selection} onClose={closePanel} /> : null}
     </View>
   );
 }

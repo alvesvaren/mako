@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEventListener } from 'expo';
-import type { AudioTrack, SubtitleTrack, VideoPlayer } from 'expo-video';
+import type { AudioTrack, PlayerError, SubtitleTrack, VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
 import { reportProgress, reportStart, reportStop, type Stream, type Track } from '@/lib/jellyfin/playback';
@@ -11,32 +11,47 @@ const REPORT_MS = 10_000;
 /** A failure this soon after reopening the stream is not retried: the stream itself is broken. */
 const RECOVER_COOLDOWN_MS = 15_000;
 
-/** Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount. */
+/**
+ * Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount.
+ * `failure` is set once recovery has given up; `retry` reopens the stream where it stopped.
+ */
 export function usePlayer(stream: Stream, startSeconds: number) {
   const [player] = useState(() => takePlayer(stream, startSeconds));
   useEffect(() => {
     player.play();
     return () => player.release();
   }, [player]);
-  useRecovery(player, stream);
-  return player;
+  return { player, ...useRecovery(player, stream) };
+}
+
+function reopen(player: VideoPlayer, stream: Stream) {
+  const position = player.currentTime;
+  player.replace(sourceOf(stream));
+  player.currentTime = position;
+  player.play();
 }
 
 /**
  * The TV's hardware decoders occasionally die while flushing for a seek, which ExoPlayer reports as
  * a fatal error. Reopening the stream at the same position recovers from that; a second failure
- * shortly after is left on screen.
+ * shortly after is reported as `failure`, for the user to retry or leave.
  */
 function useRecovery(player: VideoPlayer, stream: Stream) {
   const lastRecovery = useRef(0);
-  useEventListener(player, 'statusChange', ({ status }) => {
-    if (status !== 'error' || Date.now() - lastRecovery.current < RECOVER_COOLDOWN_MS) return;
+  const [failure, setFailure] = useState<PlayerError | null>(null);
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status !== 'error') return;
+    if (Date.now() - lastRecovery.current < RECOVER_COOLDOWN_MS) return setFailure(error ?? { message: '' });
     lastRecovery.current = Date.now();
-    const position = player.currentTime;
-    player.replace(sourceOf(stream));
-    player.currentTime = position;
-    player.play();
+    reopen(player, stream);
   });
+  const retry = () => {
+    setFailure(null);
+    // A failure right after a manual retry is shown again rather than retried behind the user's back.
+    lastRecovery.current = Date.now();
+    reopen(player, stream);
+  };
+  return { failure, retry };
 }
 
 /** Chosen tracks by server stream index; a subtitle of `null` is off. */

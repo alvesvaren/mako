@@ -1,8 +1,13 @@
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
 
+import { t } from '@/i18n';
+
+import { playMethodOf, type PlayMethod } from '../playback-info';
 import { getDeviceId, requireSession } from '../session';
 import { api, buildUrl, TICKS_PER_SECOND } from './api';
+
+export type { PlayMethod } from '../playback-info';
 
 const MAX_BITRATE = 120_000_000;
 
@@ -56,7 +61,17 @@ const mediaStream = z.object({
   DisplayTitle: z.string().nullish(),
   Language: z.string().nullish(),
   Codec: z.string().nullish(),
+  Profile: z.string().nullish(),
   ChannelLayout: z.string().nullish(),
+  Channels: z.number().nullish(),
+  /** Bits per second. */
+  BitRate: z.number().nullish(),
+  BitDepth: z.number().nullish(),
+  Width: z.number().nullish(),
+  Height: z.number().nullish(),
+  AverageFrameRate: z.number().nullish(),
+  /** `SDR`, `HDR10`, `HDR10Plus`, `HLG`, `DOVI`, `DOVIWithHDR10` and so on. */
+  VideoRangeType: z.string().nullish(),
   IsExternal: z.boolean().nullish(),
   IsForced: z.boolean().nullish(),
   DeliveryMethod: z.string().nullish(),
@@ -69,6 +84,10 @@ const mediaSource = z.object({
   SupportsDirectStream: z.boolean(),
   TranscodingUrl: z.string().nullish(),
   Container: z.string().nullish(),
+  /** Bytes. */
+  Size: z.number().nullish(),
+  /** Bits per second, all streams together. */
+  Bitrate: z.number().nullish(),
   MediaStreams: z.array(mediaStream).nullish(),
   DefaultAudioStreamIndex: z.number().nullish(),
   DefaultSubtitleStreamIndex: z.number().nullish(),
@@ -79,7 +98,8 @@ const playbackInfo = z.object({
   MediaSources: z.array(mediaSource).min(1),
 });
 
-export type PlayMethod = 'DirectPlay' | 'DirectStream' | 'Transcode';
+export type MediaSource = z.infer<typeof mediaSource>;
+export type MediaStream = z.infer<typeof mediaStream>;
 
 /** An audio or subtitle stream as the server lists it. */
 export type Track = {
@@ -104,12 +124,18 @@ export type Stream = {
   itemId: string;
   mediaSourceId: string;
   playSessionId: string | undefined;
+  /**
+   * What the session reports to the server. Anything over the transcoding URL counts as a
+   * transcode there, remuxes included, as in Jellyfin's own clients.
+   */
   playMethod: PlayMethod;
+  /** How the stream reaches the TV as shown to the user, telling a remux apart from a transcode. */
+  delivery: PlayMethod;
+  /** The negotiated source, for the playback info panel. */
+  source: MediaSource;
   /** In container order, so tracks the player shows itself line up with its own track lists. */
   tracks: { audio: Track[]; subtitles: Track[]; defaultAudio: number | null; defaultSubtitle: number | null };
 };
-
-type MediaStream = z.infer<typeof mediaStream>;
 
 /**
  * Whether a subtitle can be shown or hidden mid-playback: the player has it in the stream, or it
@@ -159,6 +185,7 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
     itemId,
     mediaSourceId: source.Id,
     playSessionId: PlaySessionId ?? undefined,
+    source,
     tracks: {
       audio: tracksOf(source.MediaStreams ?? [], 'Audio', server),
       subtitles: tracksOf(source.MediaStreams ?? [], 'Subtitle', server),
@@ -168,10 +195,12 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
   };
 
   if (source.SupportsDirectPlay || (source.SupportsDirectStream && !source.TranscodingUrl)) {
+    const playMethod = source.SupportsDirectPlay ? 'DirectPlay' : 'DirectStream';
     return {
       ...common,
       contentType: 'progressive',
-      playMethod: source.SupportsDirectPlay ? 'DirectPlay' : 'DirectStream',
+      playMethod,
+      delivery: playMethod,
       uri: buildUrl(server, `Videos/${itemId}/stream`, {
         static: true,
         mediaSourceId: source.Id,
@@ -182,8 +211,14 @@ export async function resolveStream(itemId: string, startSeconds: number, signal
     };
   }
 
-  if (!source.TranscodingUrl) throw new Error('Servern erbjöd ingen spelbar ström');
-  return { ...common, contentType: 'hls', playMethod: 'Transcode', uri: buildUrl(server, source.TranscodingUrl) };
+  if (!source.TranscodingUrl) throw new Error(t.player.noPlayableStream);
+  return {
+    ...common,
+    contentType: 'hls',
+    playMethod: 'Transcode',
+    delivery: playMethodOf(source),
+    uri: buildUrl(server, source.TranscodingUrl),
+  };
 }
 
 /** Shared by the player and the detail page, which prefetches it so playback starts sooner. */
@@ -194,6 +229,53 @@ export const playbackQueries = {
       queryFn: ({ signal }) => resolveStream(itemId, startSeconds, signal),
       staleTime: 60_000,
       gcTime: 60_000,
+      retry: false,
+    }),
+};
+
+/** Accepts the reason flags as a list (current servers) or a comma-separated string. */
+const reasonList = z
+  .union([z.array(z.string()), z.string().transform((value) => value.split(',').filter(Boolean))])
+  .nullish()
+  .catch(undefined);
+
+/** What the server's encoder is doing for a session right now. */
+const transcodingInfo = z.object({
+  Container: z.string().nullish(),
+  VideoCodec: z.string().nullish(),
+  AudioCodec: z.string().nullish(),
+  IsVideoDirect: z.boolean().nullish(),
+  IsAudioDirect: z.boolean().nullish(),
+  /** Bits per second. */
+  Bitrate: z.number().nullish(),
+  Width: z.number().nullish(),
+  Height: z.number().nullish(),
+  AudioChannels: z.number().nullish(),
+  HardwareAccelerationType: z.string().nullish(),
+  TranscodeReasons: reasonList,
+});
+
+export type TranscodingInfo = z.infer<typeof transcodingInfo>;
+
+const sessionInfo = z.object({
+  PlayState: z.object({ MediaSourceId: z.string().nullish() }).nullish(),
+  // An unexpected shape only costs the live details, not the whole list.
+  TranscodingInfo: transcodingInfo.nullish().catch(null),
+});
+
+export const sessionQueries = {
+  /**
+   * What the server's encoder is doing for this device's session, or null when it is not encoding
+   * (yet) or does not show this user its sessions. Only meaningful for streams over the transcoding URL.
+   */
+  transcoding: (stream: Stream) =>
+    queryOptions({
+      queryKey: ['playbackSession', stream.playSessionId ?? stream.uri],
+      queryFn: async ({ signal }) => {
+        const sessions = await api('Sessions', z.array(sessionInfo), { signal, query: { deviceId: getDeviceId() } });
+        const own = sessions.find(({ PlayState }) => PlayState?.MediaSourceId === stream.mediaSourceId) ?? sessions[0];
+        return own?.TranscodingInfo ?? null;
+      },
       retry: false,
     }),
 };

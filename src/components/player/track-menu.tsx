@@ -1,56 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
+import { t } from '@/i18n';
 import type { Track } from '@/lib/jellyfin/playback';
-import { colors, motion, radius, space } from '@/theme';
+import { codecName } from '@/lib/playback-info';
+import { colors, radius, space } from '@/theme';
 
+import { channelsText, languageText, line } from './describe';
 import type { Tracks } from './hooks';
+import { PanelHeading, SidePanel } from './side-panel';
 
-/** Swedish names for the ISO 639-2 codes Jellyfin reports; others fall back to the server's label. */
-const LANGUAGES: Record<string, string> = {
-  ara: 'Arabiska',
-  ces: 'Tjeckiska',
-  chi: 'Kinesiska',
-  dan: 'Danska',
-  deu: 'Tyska',
-  dut: 'Nederländska',
-  ell: 'Grekiska',
-  eng: 'Engelska',
-  fin: 'Finska',
-  fra: 'Franska',
-  fre: 'Franska',
-  ger: 'Tyska',
-  heb: 'Hebreiska',
-  hin: 'Hindi',
-  hun: 'Ungerska',
-  ind: 'Indonesiska',
-  ita: 'Italienska',
-  jpn: 'Japanska',
-  kor: 'Koreanska',
-  may: 'Malajiska',
-  msa: 'Malajiska',
-  nld: 'Nederländska',
-  nob: 'Norska',
-  nor: 'Norska',
-  pol: 'Polska',
-  por: 'Portugisiska',
-  rus: 'Ryska',
-  spa: 'Spanska',
-  swe: 'Svenska',
-  tha: 'Thailändska',
-  tur: 'Turkiska',
-  ukr: 'Ukrainska',
-  vie: 'Vietnamesiska',
-  zho: 'Kinesiska',
-};
-
-const CHANNELS: Record<string, string> = { mono: 'Mono', stereo: 'Stereo' };
-
-/** `Stereo`, `5.1`: FFmpeg's layout names without variants like `(side)`. */
-const channelsOf = (layout: string) => CHANNELS[layout] ?? layout.replace(/\(.*\)$/, '');
-
-const nameOf = ({ language, label }: Track) => (language && LANGUAGES[language]) ?? label;
+const nameOf = ({ language, label }: Track) => languageText(language, label) ?? label;
 
 /** A release-style title such as `[Group]_Latin_America_CR` made readable: `Latin America CR`. */
 const tidy = (title: string | undefined) => title?.replace(/\[[^\]]*\]/g, '').replace(/_/g, ' ').trim() || undefined;
@@ -61,11 +22,9 @@ const tidy = (title: string | undefined) => title?.replace(/\[[^\]]*\]/g, '').re
  */
 function detailOf(track: Track, siblings: Track[], kind: 'audio' | 'subtitle') {
   const ambiguous = siblings.some((other) => other !== track && other.language === track.language);
-  const parts =
-    kind === 'audio'
-      ? [ambiguous ? tidy(track.title) : undefined, track.channels && channelsOf(track.channels), track.codec?.toUpperCase()]
-      : [track.forced ? 'Tvingad' : undefined, ambiguous && !track.forced ? tidy(track.title) : undefined];
-  return parts.filter(Boolean).join(' · ');
+  return kind === 'audio'
+    ? line(ambiguous && tidy(track.title), channelsText(track.channels), track.codec && codecName(track.codec))
+    : line(track.forced && t.player.forced, ambiguous && !track.forced && tidy(track.title));
 }
 
 type OptionProps = { name: string; detail?: string; selected: boolean; onPress: () => void; hasTVPreferredFocus?: boolean };
@@ -95,20 +54,10 @@ function Option({ name, detail, selected, onPress, hasTVPreferredFocus }: Option
   );
 }
 
-/** Slides in from the right, on the native driver. */
-function useSlideIn() {
-  const [progress] = useState(() => new Animated.Value(0));
-  useEffect(() => {
-    Animated.timing(progress, { toValue: 1, duration: motion.fade, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
-  }, [progress]);
-  return { opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [space.xl, 0] }) }] };
-}
-
 type Props = { tracks: Tracks; onClose: () => void };
 
 /** Audio and subtitles side by side; picking one applies it and closes the menu. */
 export function TrackMenu({ tracks: { audio, subtitles, selection, select }, onClose }: Props) {
-  const slide = useSlideIn();
   const subtitleOn = subtitles.some(({ index }) => index === selection?.subtitle);
   const pick = (kind: 'audio' | 'subtitle', track: Track | null) => {
     select(kind, track);
@@ -116,10 +65,10 @@ export function TrackMenu({ tracks: { audio, subtitles, selection, select }, onC
   };
 
   return (
-    <Animated.View style={[styles.panel, slide]}>
+    <SidePanel width={520}>
       <TVFocusGuideView style={styles.columns} trapFocusUp trapFocusDown trapFocusLeft trapFocusRight>
         <View style={styles.audio}>
-          <Text style={styles.heading}>Ljud</Text>
+          <PanelHeading>{t.player.audio}</PanelHeading>
           <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
             {audio.map((track) => (
               <Option
@@ -133,9 +82,9 @@ export function TrackMenu({ tracks: { audio, subtitles, selection, select }, onC
           </ScrollView>
         </View>
         <View style={styles.subtitles}>
-          <Text style={styles.heading}>Undertexter</Text>
+          <PanelHeading>{t.player.subtitles}</PanelHeading>
           <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-            <Option name="Av" selected={!subtitleOn} onPress={() => pick('subtitle', null)} hasTVPreferredFocus={!subtitleOn} />
+            <Option name={t.player.off} selected={!subtitleOn} onPress={() => pick('subtitle', null)} hasTVPreferredFocus={!subtitleOn} />
             {subtitles.map((track) => (
               <Option
                 key={track.index}
@@ -149,33 +98,14 @@ export function TrackMenu({ tracks: { audio, subtitles, selection, select }, onC
           </ScrollView>
         </View>
       </TVFocusGuideView>
-    </Animated.View>
+    </SidePanel>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    width: 520,
-    backgroundColor: 'rgba(14,14,18,0.94)',
-    borderTopLeftRadius: radius.lg,
-    borderBottomLeftRadius: radius.lg,
-  },
   columns: { flex: 1, flexDirection: 'row', gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.xl },
   audio: { width: 190 },
   subtitles: { flex: 1 },
-  heading: {
-    color: colors.textFaint,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: space.sm,
-    paddingHorizontal: space.md,
-  },
   list: { gap: 2, paddingBottom: space.xl },
   option: {
     flexDirection: 'row',
