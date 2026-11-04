@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { authorization } from './jellyfin/api';
+import { authorization, HttpError } from './jellyfin/api';
 import { requireSession } from './session';
 
 /** One subtitle line, in seconds. */
@@ -52,7 +52,7 @@ export const subtitleQueries = {
       staleTime: Infinity,
       queryFn: async ({ signal }) => {
         const response = await fetch(url, { signal, headers: { Authorization: authorization(requireSession().token) } });
-        if (!response.ok) throw new Error(`Undertexter → ${response.status}`);
+        if (!response.ok) throw new HttpError(response.status, `GET subtitles → ${response.status}`);
         return parseCues(await response.text());
       },
     }),
