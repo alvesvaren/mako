@@ -19,11 +19,13 @@ type Props = {
   initialIndex?: number;
   /** The card drawn as the current one. */
   selectedId?: string;
+  /** The episodes of one series: cards leave out the series name. */
+  withinSeries?: boolean;
 };
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId }: Props) {
+export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId, withinSeries }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
@@ -45,6 +47,7 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}
             selected={item.Id === selectedId}
+            withinSeries={withinSeries}
           />
         )}
         initialScrollIndex={initialIndex}

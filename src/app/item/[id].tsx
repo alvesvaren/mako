@@ -298,6 +298,7 @@ function Episodes({ seriesId, seasonId, currentEpisode, onSelect, onFocus }: Sea
         onFocus={onFocus}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
         selectedId={currentEpisode?.Id}
+        withinSeries
       />
     );
   }

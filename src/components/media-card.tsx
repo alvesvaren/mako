@@ -14,11 +14,16 @@ type Props = {
   hasTVPreferredFocus?: boolean;
   snapOffset?: number;
   selected?: boolean;
+  /** Shown among a series' own episodes, where the series name would only repeat itself. */
+  withinSeries?: boolean;
 };
 
 const imageFor = { poster: posterUrl, landscape: landscapeUrl } satisfies Record<Variant, unknown>;
 
-function captions(item: BaseItem, variant: Variant) {
+export function captions(item: BaseItem, variant: Variant, withinSeries = false) {
+  if (item.Type === 'Episode' && withinSeries) {
+    return { title: item.IndexNumber == null ? item.Name : `${item.IndexNumber}. ${item.Name ?? ''}`.trim() };
+  }
   if (item.Type === 'Episode' && variant === 'landscape') {
     return { title: item.SeriesName ?? item.Name, subtitle: [episodeLabel(item), item.Name].filter(Boolean).join(' · ') };
   }
@@ -38,7 +43,7 @@ export function progressOf({ Type, UserData }: BaseItem) {
   return { progress: 0, unwatched: started && !UserData?.Played ? (UserData?.UnplayedItemCount ?? undefined) : undefined };
 }
 
-export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected }: Props) {
+export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected, withinSeries }: Props) {
   return (
     <Card
       id={item.Id}
@@ -51,7 +56,7 @@ export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus
       hasTVPreferredFocus={hasTVPreferredFocus}
       snapOffset={snapOffset}
       selected={selected}
-      {...captions(item, variant)}
+      {...captions(item, variant, withinSeries)}
     />
   );
 }
