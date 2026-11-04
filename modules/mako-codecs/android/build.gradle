@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'se.alve.mako'
+version = '1.0.0'
+
+android {
+  namespace "se.alve.mako.codecs"
+}
