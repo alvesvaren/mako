@@ -17,6 +17,7 @@ import {
 import { cardSize, motion, space, type } from '@/theme';
 
 import { Card } from './card';
+import type { GridCell } from './poster-grid';
 import { ROW_SNAP_OFFSET } from './row';
 
 const stride = cardSize.poster.width + space.md;
@@ -84,52 +85,41 @@ function requestedCaption(media: RequestedMedia, details: SeerrDetails | undefin
   return { badge, subtitle: upcoming ?? (details && yearOf(details)) };
 }
 
-type RequestedGridProps = {
-  mediaType: SeerrResult['mediaType'];
-  /** The library's own items; requests already among them are left out. */
-  owned: BaseItem[];
-};
-
-/** Requested titles of one media type that are not in the library yet, faded and marked with their progress. */
-export function SeerrRequestedGrid({ mediaType, owned }: RequestedGridProps) {
+/**
+ * Grid cells for requested titles of one media type that are not in the library yet, faded and
+ * marked with their progress. `owned` is the library's own items; requests among them are left out.
+ * Pass no media type to get none.
+ */
+export function useRequestedCells(mediaType: SeerrResult['mediaType'] | undefined, owned: BaseItem[]): GridCell[] {
   const { data: connection } = useQuery(seerrQueries.connection());
-  const { data: requested = [] } = useQuery(seerrQueries.requested(connection?.base));
+  const { data: requested = [] } = useQuery({ ...seerrQueries.requested(connection?.base), enabled: Boolean(connection && mediaType) });
   const ownedTmdb = new Set(owned.flatMap(({ ProviderIds }) => ProviderIds?.Tmdb ?? []));
   const missing = requested.filter((media) => media.mediaType === mediaType && !ownedTmdb.has(String(media.tmdbId)));
-  const details = useQueries({ queries: missing.map(({ tmdbId }) => seerrQueries.details(connection?.base, mediaType, tmdbId)) });
-  if (!missing.length) return null;
+  const details = useQueries({ queries: missing.map(({ mediaType, tmdbId }) => seerrQueries.details(connection?.base, mediaType, tmdbId)) });
 
-  const cards = missing.map((media, index) => {
+  return missing.map((media, index) => {
     const info = details[index]?.data;
-    return { media, title: info?.title ?? info?.name, imageUri: tmdbImage(info?.posterPath, 'w300'), ...requestedCaption(media, info) };
+    const id = `${media.mediaType}-${media.tmdbId}`;
+    return {
+      key: id,
+      card: (
+        <Card
+          id={id}
+          variant="poster"
+          imageUri={tmdbImage(info?.posterPath, 'w300')}
+          title={info?.title ?? info?.name}
+          pending
+          onPress={() => openRequest({ mediaType: media.mediaType, id: media.tmdbId })}
+          snapOffset={space.lg}
+          {...requestedCaption(media, info)}
+        />
+      ),
+    };
   });
-
-  return (
-    <View style={styles.section}>
-      <Text style={[type.section, styles.sectionTitle]}>På väg</Text>
-      <View style={styles.grid}>
-        {cards.map(({ media, ...card }) => (
-          <Card
-            key={media.tmdbId}
-            id={`${mediaType}-${media.tmdbId}`}
-            variant="poster"
-            dimmed
-            onPress={() => openRequest({ mediaType, id: media.tmdbId })}
-            snapOffset={space.lg}
-            {...card}
-          />
-        ))}
-      </View>
-    </View>
-  );
 }
 
 const styles = StyleSheet.create({
   row: { marginBottom: space.lg },
   title: { marginLeft: space.gutter, marginBottom: space.sm },
   content: { paddingHorizontal: space.gutter, paddingVertical: space.sm, gap: space.md },
-  section: { marginTop: space.md },
-  sectionTitle: { marginBottom: space.md },
-  // Matches the poster grid above, so the faded cards continue its columns.
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, rowGap: space.lg },
 });

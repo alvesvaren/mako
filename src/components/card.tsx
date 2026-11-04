@@ -17,8 +17,8 @@ export type CardProps = {
   badge?: string;
   /** The current one among its siblings, such as the episode being viewed. Outlined in the accent colour. */
   selected?: boolean;
-  /** Not playable yet: the artwork is faded. */
-  dimmed?: boolean;
+  /** Not in the library yet, such as a requested title: faded artwork in a dashed frame. */
+  pending?: boolean;
   onPress: () => void;
   onFocus?: () => void;
   hasTVPreferredFocus?: boolean;
@@ -26,7 +26,7 @@ export type CardProps = {
   snapOffset?: number;
 };
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, selected, dimmed, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, badge, selected, pending, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
   const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
   const size = cardSize[variant];
 
@@ -41,10 +41,10 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
           }}
           onBlur={onBlur}
           hasTVPreferredFocus={hasTVPreferredFocus}
-          style={[styles.frame, size, selected && styles.selected, focused && styles.focused]}
+          style={[styles.frame, size, pending && styles.pendingFrame, selected && styles.selected, focused && styles.focused]}
         >
           {imageUri ? (
-            <Image source={imageUri} style={[StyleSheet.absoluteFill, dimmed && styles.dimmed]} contentFit="cover" recyclingKey={id} cachePolicy="memory-disk" transition={120} />
+            <Image source={imageUri} style={[StyleSheet.absoluteFill, pending && styles.pendingImage]} contentFit="cover" recyclingKey={id} cachePolicy="memory-disk" transition={120} />
           ) : (
             <Text style={[type.caption, styles.fallback]} numberOfLines={3}>
               {title}
@@ -63,7 +63,7 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
           ) : null}
         </Pressable>
       </Animated.View>
-      <Text style={[type.caption, styles.title, selected && styles.titleSelected, focused && styles.titleFocused]} numberOfLines={1}>
+      <Text style={[type.caption, styles.title, pending && styles.titlePending, selected && styles.titleSelected, focused && styles.titleFocused]} numberOfLines={1}>
         {title}
       </Text>
       {subtitle ? (
@@ -86,7 +86,8 @@ const styles = StyleSheet.create({
   },
   selected: { borderColor: colors.accent },
   focused: { borderColor: colors.focusRing },
-  dimmed: { opacity: 0.35 },
+  pendingFrame: { borderStyle: 'dashed', borderColor: colors.textFaint, backgroundColor: colors.bg },
+  pendingImage: { opacity: 0.35 },
   fallback: { padding: space.sm, textAlign: 'center' },
   track: { position: 'absolute', left: 6, right: 6, bottom: 6, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
   fill: { height: 3, borderRadius: 2, backgroundColor: colors.accent },
@@ -102,6 +103,7 @@ const styles = StyleSheet.create({
   },
   badgeText: { color: colors.text, fontSize: 9, fontWeight: '600' },
   title: { marginTop: space.sm, color: colors.textDim },
+  titlePending: { color: colors.textFaint },
   titleSelected: { color: colors.accent },
   titleFocused: { color: colors.text },
   subtitle: { color: colors.textFaint },
