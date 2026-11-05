@@ -10,6 +10,8 @@ type Props = {
   items: BaseItem[] | undefined;
   variant: 'poster' | 'landscape';
   onSelect: (item: BaseItem) => void;
+  /** Holding OK on a card. */
+  onLongPress?: (item: BaseItem) => void;
   /** Any card in the row took focus. */
   onFocus?: () => void;
   autoFocus?: boolean;
@@ -25,7 +27,7 @@ type Props = {
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId, withinSeries }: Props) {
+export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId, withinSeries }: Props) {
   if (!items.length) return null;
   const stride = cardSize[variant].width + space.md;
 
@@ -43,6 +45,8 @@ export function Row({ title, items = [], variant, onSelect, onFocus, autoFocus, 
             item={item}
             variant={variant}
             onPress={() => onSelect(item)}
+            // Only when handled: with a handler, holding OK no longer counts as a press.
+            onLongPress={onLongPress && (() => onLongPress(item))}
             onFocus={onFocus}
             hasTVPreferredFocus={autoFocus && index === 0}
             snapOffset={space.gutter}

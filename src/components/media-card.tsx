@@ -10,6 +10,7 @@ type Props = {
   item: BaseItem;
   variant: Variant;
   onPress: () => void;
+  onLongPress?: () => void;
   onFocus?: () => void;
   hasTVPreferredFocus?: boolean;
   snapOffset?: number;
@@ -43,7 +44,7 @@ export function progressOf({ Type, UserData }: BaseItem) {
   return { progress: 0, unwatched: started && !UserData?.Played ? (UserData?.UnplayedItemCount ?? undefined) : undefined };
 }
 
-export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus, snapOffset, selected, withinSeries }: Props) {
+export function MediaCard({ item, variant, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset, selected, withinSeries }: Props) {
   return (
     <Card
       id={item.Id}
@@ -52,6 +53,7 @@ export function MediaCard({ item, variant, onPress, onFocus, hasTVPreferredFocus
       {...progressOf(item)}
       watched={Boolean(item.UserData?.Played)}
       onPress={onPress}
+      onLongPress={onLongPress}
       onFocus={onFocus}
       hasTVPreferredFocus={hasTVPreferredFocus}
       snapOffset={snapOffset}

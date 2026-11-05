@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, type QueryKey } from '@tanstack/react-query';
 
 import { z } from 'zod';
 
@@ -160,3 +160,14 @@ export const libraryQueries = {
       },
     }),
 };
+
+/** Marks an item watched or unwatched. On a series or season it applies to every episode in it. */
+export function setPlayed(itemId: string, played: boolean) {
+  return api(`UserPlayedItems/${itemId}`, z.unknown(), { method: played ? 'POST' : 'DELETE', query: { userId: userId() } });
+}
+
+/** The first key part of every query above whose items carry watched state or resume points. */
+const PLAYED_STATE_KEYS = new Set<unknown>(['resume', 'nextUp', 'latest', 'item', 'seasons', 'episodes', 'adjacent', 'library', 'search']);
+
+/** Matches the queries to refetch once an item's watched state changes. */
+export const carriesPlayedState = ({ queryKey }: { queryKey: QueryKey }) => PLAYED_STATE_KEYS.has(queryKey[0]);

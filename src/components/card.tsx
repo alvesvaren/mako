@@ -22,13 +22,15 @@ export type CardProps = {
   /** Not in the library yet, such as a requested title: faded artwork and title. */
   pending?: boolean;
   onPress: () => void;
+  /** Holding OK on the remote. */
+  onLongPress?: () => void;
   onFocus?: () => void;
   hasTVPreferredFocus?: boolean;
   /** Where the focused card lands inside its scroll view (TV snap scrolling). */
   snapOffset?: number;
 };
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, onPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
   const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
   const size = cardSize[variant];
 
@@ -37,6 +39,7 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
       <Animated.View style={{ transform: [{ scale }] }}>
         <Pressable
           onPress={onPress}
+          onLongPress={onLongPress}
           onFocus={() => {
             focusScale();
             onFocus?.();
