@@ -109,10 +109,14 @@ export const baseItem = z.object({
   CommunityRating: z.number().nullish(),
   RunTimeTicks: z.number().nullish(),
   Genres: z.array(z.string()).nullish(),
+  /** Series only: `Continuing` or `Ended`, from the metadata provider. */
+  Status: z.string().nullish(),
   SeriesId: z.string().nullish(),
   SeriesName: z.string().nullish(),
   SeasonId: z.string().nullish(),
   IndexNumber: z.number().nullish(),
+  /** The last episode in a file holding several, such as E01–E02. */
+  IndexNumberEnd: z.number().nullish(),
   ParentIndexNumber: z.number().nullish(),
   ImageTags: z.record(z.string(), z.string()).nullish(),
   BackdropImageTags: z.array(z.string()).nullish(),

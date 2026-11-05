@@ -4,6 +4,7 @@ import { stringsFor } from '@/i18n';
 const SAMPLES: Record<string, unknown[]> = {
   address: ['https://seerr.example.com'],
   date: ['14 Nov'],
+  day: ['tomorrow', 'Fri 14 Nov'],
   duration: ['2 h'],
   episode: ['S1:E2', 3],
   host: ['jf.example.com', undefined],

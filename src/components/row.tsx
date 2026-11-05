@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { FlatList, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import type { BaseItem } from '@/lib/jellyfin/api';
@@ -27,8 +28,47 @@ type Props = {
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, autoFocus, snapOffset = ROW_SNAP_OFFSET, initialIndex, selectedId, withinSeries }: Props) {
-  if (!items.length) return null;
+export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, autoFocus, snapOffset, initialIndex, selectedId, withinSeries }: Props) {
+  return (
+    <CardRow
+      title={title}
+      data={items}
+      variant={variant}
+      keyOf={({ Id }) => Id}
+      snapOffset={snapOffset}
+      initialIndex={initialIndex}
+      renderCard={(item, index) => (
+        <MediaCard
+          item={item}
+          variant={variant}
+          onPress={() => onSelect(item)}
+          // Only when handled: with a handler, holding OK no longer counts as a press.
+          onLongPress={onLongPress && (() => onLongPress(item))}
+          onFocus={onFocus}
+          hasTVPreferredFocus={autoFocus && index === 0}
+          snapOffset={space.gutter}
+          selected={item.Id === selectedId}
+          withinSeries={withinSeries}
+        />
+      )}
+    />
+  );
+}
+
+type CardRowProps<T> = {
+  title: string;
+  data: T[];
+  variant: keyof typeof cardSize;
+  keyOf: (item: T) => string;
+  /** One card, with `snapOffset={space.gutter}` so it scrolls into place like the others. */
+  renderCard: (item: T, index: number) => ReactElement;
+  snapOffset?: number;
+  initialIndex?: number;
+};
+
+/** A titled, horizontally scrolling row of cards of one size. Renders nothing when empty. */
+export function CardRow<T>({ title, data, variant, keyOf, renderCard, snapOffset = ROW_SNAP_OFFSET, initialIndex }: CardRowProps<T>) {
+  if (!data.length) return null;
   const stride = cardSize[variant].width + space.md;
 
   return (
@@ -38,22 +78,9 @@ export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus
       <TVFocusGuideView trapFocusLeft trapFocusRight>
       <FlatList
         horizontal
-        data={items}
-        keyExtractor={({ Id }) => Id}
-        renderItem={({ item, index }) => (
-          <MediaCard
-            item={item}
-            variant={variant}
-            onPress={() => onSelect(item)}
-            // Only when handled: with a handler, holding OK no longer counts as a press.
-            onLongPress={onLongPress && (() => onLongPress(item))}
-            onFocus={onFocus}
-            hasTVPreferredFocus={autoFocus && index === 0}
-            snapOffset={space.gutter}
-            selected={item.Id === selectedId}
-            withinSeries={withinSeries}
-          />
-        )}
+        data={data}
+        keyExtractor={keyOf}
+        renderItem={({ item, index }) => renderCard(item, index)}
         initialScrollIndex={initialIndex}
         getItemLayout={(_, index) => ({ length: stride, offset: space.gutter + stride * index, index })}
         snapToAlignment="item"

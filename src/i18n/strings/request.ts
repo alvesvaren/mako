@@ -11,6 +11,8 @@ export const request = defineStrings({
     /** `S2E5 14 Nov`: the next episode and its air date. */
     nextEpisode: (season: number, episode: number, date: string) => `S${season}E${episode} ${date}`,
     premiere: (date: string) => `Premieres ${date}`,
+    today: 'today',
+    tomorrow: 'tomorrow',
 
     request: 'Request',
     requesting: 'Requesting…',
@@ -44,6 +46,8 @@ export const request = defineStrings({
     statusBlocklisted: 'Spärrad',
     nextEpisode: (season: number, episode: number, date: string) => `S${season}E${episode} ${date}`,
     premiere: (date: string) => `Premiär ${date}`,
+    today: 'i dag',
+    tomorrow: 'i morgon',
 
     request: 'Begär',
     requesting: 'Begär…',
