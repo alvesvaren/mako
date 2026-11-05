@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions, type QueryKey } from '@tanstack/rea
 
 import { z } from 'zod';
 
+import type { LibrarySort, LibraryView } from '../library-view';
 import { requireSession } from '../session';
 import { api, baseItem, itemList, TICKS_PER_SECOND } from './api';
 
@@ -17,6 +18,13 @@ const ROW_LIMIT = 16;
 const PAGE_SIZE = 60;
 
 const userId = () => requireSession().userId;
+
+/** Each order falls back on the title, so equal dates and years still list in a stable order. */
+const SORT_PARAMS: Record<LibrarySort, { sortBy: string; sortOrder: string }> = {
+  name: { sortBy: 'SortName', sortOrder: 'Ascending' },
+  added: { sortBy: 'DateCreated,SortName', sortOrder: 'Descending,Ascending' },
+  year: { sortBy: 'ProductionYear,PremiereDate,SortName', sortOrder: 'Descending,Descending,Ascending' },
+};
 
 export const libraryQueries = {
   views: () =>
@@ -111,9 +119,9 @@ export const libraryQueries = {
       select: ({ Items }) => Items[0] ?? null,
     }),
 
-  library: (parentId: string) =>
+  library: (parentId: string, { sort, unplayed }: LibraryView) =>
     infiniteQueryOptions({
-      queryKey: ['library', parentId],
+      queryKey: ['library', parentId, sort, unplayed],
       initialPageParam: 0,
       queryFn: ({ signal, pageParam }) =>
         api('Items', itemList, {
@@ -122,8 +130,8 @@ export const libraryQueries = {
             parentId,
             recursive: true,
             includeItemTypes: 'Movie,Series',
-            sortBy: 'SortName',
-            sortOrder: 'Ascending',
+            ...SORT_PARAMS[sort],
+            filters: unplayed ? 'IsUnplayed' : undefined,
             startIndex: pageParam * PAGE_SIZE,
             limit: PAGE_SIZE,
             fields: CARD_FIELDS,
