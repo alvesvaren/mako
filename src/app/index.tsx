@@ -99,10 +99,11 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
   const views = useQuery(libraryQueries.views());
   const resume = useQuery(libraryQueries.resume());
   const nextUp = useQuery(libraryQueries.nextUp());
+  const favorites = useQuery(libraryQueries.favorites());
   const latest = useQueries({ queries: (views.data ?? []).map(({ Id }) => libraryQueries.latest(Id)) });
 
-  const queries = [views, resume, nextUp, ...latest];
-  const hasContent = [resume, nextUp, ...latest].some(({ data }) => data?.length);
+  const queries = [views, resume, nextUp, favorites, ...latest];
+  const hasContent = [resume, nextUp, favorites, ...latest].some(({ data }) => data?.length);
   const state = loadState(queries, hasContent);
   // Rows from an earlier load stay up when a refresh fails; the pill says they may be out of date.
   // Offline has its own pill, and queries pause rather than fail then.
@@ -119,6 +120,7 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
         <View style={styles.header}>{header}</View>
         <Row title={t.home.continueWatching} items={resume.data} variant="landscape" onSelect={openItem} autoFocus={autoFocus} />
         <Row title={t.home.nextUp} items={nextUp.data} variant="landscape" onSelect={openItem} />
+        <Row title={t.home.favorites} items={favorites.data} variant="poster" onSelect={openItem} />
         {views.data?.map((view, index) => (
           <Row key={view.Id} title={t.home.newIn(view.Name ?? '')} items={latest[index]?.data} variant="poster" onSelect={openItem} />
         ))}

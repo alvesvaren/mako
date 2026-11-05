@@ -19,6 +19,8 @@ export const item = defineStrings({
     noSeasonsTitle: 'No seasons yet',
     noSeasonsMessage: 'The server has no episodes of this series.',
     noEpisodesTitle: 'No episodes in this season',
+    addFavorite: 'Add to favorites',
+    removeFavorite: 'Remove from favorites',
   },
   sv: {
     play: 'Spela',
@@ -35,5 +37,7 @@ export const item = defineStrings({
     noSeasonsTitle: 'Inga säsonger ännu',
     noSeasonsMessage: 'Servern har inga avsnitt av den här serien.',
     noEpisodesTitle: 'Inga avsnitt i den här säsongen',
+    addFavorite: 'Lägg till i favoriter',
+    removeFavorite: 'Ta bort från favoriter',
   },
 });

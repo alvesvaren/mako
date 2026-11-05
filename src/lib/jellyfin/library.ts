@@ -48,6 +48,26 @@ export const libraryQueries = {
       select: ({ Items }) => Items,
     }),
 
+  /** The user's favorite movies and series, all of them: home is the only place they are listed. */
+  favorites: () =>
+    queryOptions({
+      queryKey: ['favorites'],
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            filters: 'IsFavorite',
+            recursive: true,
+            includeItemTypes: 'Movie,Series',
+            sortBy: 'SortName',
+            sortOrder: 'Ascending',
+            fields: CARD_FIELDS,
+          },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
   latest: (parentId: string) =>
     queryOptions({
       queryKey: ['latest', parentId],
@@ -167,7 +187,12 @@ export function setPlayed(itemId: string, played: boolean) {
 }
 
 /** The first key part of every query above whose items carry watched state or resume points. */
-const PLAYED_STATE_KEYS = new Set<unknown>(['resume', 'nextUp', 'latest', 'item', 'seasons', 'episodes', 'adjacent', 'library', 'search']);
+const PLAYED_STATE_KEYS = new Set<unknown>(['resume', 'nextUp', 'latest', 'item', 'seasons', 'episodes', 'adjacent', 'library', 'search', 'favorites']);
 
 /** Matches the queries to refetch once an item's watched state changes. */
 export const carriesPlayedState = ({ queryKey }: { queryKey: QueryKey }) => PLAYED_STATE_KEYS.has(queryKey[0]);
+
+/** Adds an item to, or removes it from, the user's favorites. */
+export function setFavorite(itemId: string, favorite: boolean) {
+  return api(`UserFavoriteItems/${itemId}`, z.unknown(), { method: favorite ? 'POST' : 'DELETE', query: { userId: userId() } });
+}
