@@ -52,7 +52,7 @@ describe('library view memory', () => {
 describe('library request', () => {
   const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
 
-  beforeAll(() => signIn({ server: 'https://jf', serverName: 'Jellyfin', token: 'token', userId: 'user', userName: 'me' }));
+  beforeAll(() => signIn({ server: 'https://jf', serverName: 'Jellyfin', token: 'token', userId: 'user', userName: 'me', deviceId: 'device1' }));
 
   beforeEach(() => {
     fetchMock.mockReset();
