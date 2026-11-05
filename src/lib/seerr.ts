@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { localeTag, t } from '@/i18n';
 
-import { api, buildUrl, episodeLabel, HttpError } from './jellyfin/api';
+import { api, buildUrl, HttpError } from './jellyfin/api';
 import { requireSession } from './session';
 import { fetchStreamyfinSettings } from './streamyfin';
 
@@ -332,9 +332,6 @@ export function nextEpisode({ nextEpisodeToAir: next }: Pick<SeerrDetails, 'next
 
 export type NextEpisode = NonNullable<ReturnType<typeof nextEpisode>>;
 
-/** `S2:E5`, like the library's own episode labels, from TMDB's numbering. */
-export const tmdbEpisodeLabel = ({ seasonNumber, episodeNumber }: Pick<EpisodeRef, 'seasonNumber' | 'episodeNumber'>) =>
-  episodeLabel({ ParentIndexNumber: seasonNumber, IndexNumber: episodeNumber }) ?? '';
 
 /** When a requested title can be expected: the next episode's or the premiere's date, while not yet past. */
 export function upcomingLabel({ nextEpisodeToAir: next, releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
@@ -512,15 +509,14 @@ export function sameSeasons(entries: SeasonEntry[], librarySeasons: number[]) {
 }
 
 /**
- * Seasons TMDB lists that the library has none of yet, worth a tab of their own: ones on their way or
- * requested, ones still to premiere, and the one the next episode belongs to. Missing seasons long out
- * are left to the request screen.
+ * Seasons Seerr lists that the library has none of yet, worth a tab of their own: ones on their way or
+ * requested, and ones still to premiere. Missing seasons long out are left to the request screen.
  */
-export function unlistedSeasons(entries: SeasonEntry[], listed: ReadonlySet<number>, nextSeason?: number) {
+export function unlistedSeasons(entries: SeasonEntry[], listed: ReadonlySet<number>) {
   return entries.filter(
     ({ seasonNumber, state, airDate }) =>
       seasonNumber > 0 &&
       !listed.has(seasonNumber) &&
-      (trackedStates.has(state) || state === 'requested' || seasonNumber === nextSeason || Boolean(airDate && notPast(airDate))),
+      (trackedStates.has(state) || state === 'requested' || Boolean(airDate && notPast(airDate))),
   );
 }

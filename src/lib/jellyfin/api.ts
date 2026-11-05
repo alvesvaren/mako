@@ -151,7 +151,7 @@ export function resumeSeconds({ UserData }: BaseItem) {
   return Math.floor((UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND);
 }
 
-export function episodeLabel({ ParentIndexNumber, IndexNumber }: Pick<BaseItem, 'ParentIndexNumber' | 'IndexNumber'>) {
+export function episodeLabel({ ParentIndexNumber, IndexNumber }: BaseItem) {
   if (IndexNumber == null) return undefined;
   return `S${ParentIndexNumber ?? 1}:E${IndexNumber}`;
 }

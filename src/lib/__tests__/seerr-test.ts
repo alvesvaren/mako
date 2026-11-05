@@ -15,7 +15,6 @@ import {
   seasonsToRequest,
   seerrQueries,
   statusLabel,
-  tmdbEpisodeLabel,
   unlistedSeasons,
   upcomingLabel,
   withdrawable,
@@ -295,10 +294,6 @@ describe('nextEpisode', () => {
     expect(nextEpisode(episode('2026-11-14', 'Day 1, Part 2'))?.name).toBe('Day 1, Part 2');
     expect(nextEpisode(episode('2026-11-14', '1984'))?.name).toBe('1984');
   });
-
-  it('labels it like the library’s episodes', () => {
-    expect(tmdbEpisodeLabel({ seasonNumber: 2, episodeNumber: 5 })).toBe('S2:E5');
-  });
 });
 
 describe('pendingEpisodes', () => {
@@ -376,9 +371,9 @@ describe('unlistedSeasons', () => {
   const entry = (seasonNumber: number, state: SeasonEntry['state'], airDate: string | null = '2020-01-01'): SeasonEntry => ({ seasonNumber, state, airDate });
   const numbers = (entries: SeasonEntry[]) => entries.map(({ seasonNumber }) => seasonNumber);
 
-  it('adds seasons on their way, requested, still to premiere, or now airing', () => {
+  it('adds seasons on their way, requested, or still to premiere', () => {
     const entries = [entry(0, 'processing'), entry(1, 'available'), entry(2, 'missing'), entry(3, 'processing'), entry(4, 'requested'), entry(5, 'missing', '2027-01-10'), entry(6, 'missing', '2026-10-01')];
-    expect(numbers(unlistedSeasons(entries, new Set([1]), 6))).toEqual([3, 4, 5, 6]);
+    expect(numbers(unlistedSeasons(entries, new Set([1])))).toEqual([3, 4, 5]);
   });
 
   it('leaves out seasons long out that no one asked for, and announced ones without a date', () => {

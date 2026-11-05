@@ -35,7 +35,6 @@ export function useSeriesSeerr(seriesId: string) {
     tmdbId,
     entries: seasonEntries(details),
     downloads: details.mediaInfo?.downloadStatus ?? [],
-    nextSeason: nextEpisode(details)?.seasonNumber,
   };
 }
 
