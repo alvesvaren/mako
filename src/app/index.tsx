@@ -19,7 +19,12 @@ import { colors, motion, space } from '@/theme';
 
 const openItem = ({ Id }: BaseItem) => router.push({ pathname: '/item/[id]', params: { id: Id } });
 
-const libraryIcon: Record<string, IconName> = { movies: 'film-outline', tvshows: 'tv-outline' };
+const libraryIcon: Record<string, IconName> = {
+  movies: 'film-outline',
+  tvshows: 'tv-outline',
+  homevideos: 'videocam-outline',
+  musicvideos: 'musical-notes-outline',
+};
 
 export default function Home() {
   const session = useSession();
