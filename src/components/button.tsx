@@ -15,10 +15,12 @@ type Props = {
   selected?: boolean;
   disabled?: boolean;
   onFocus?: () => void;
+  /** Read by screen readers in place of a label, for an icon-only button. */
+  accessibilityLabel?: string;
 };
 
 /** Pill button: quiet until focused, then inverts to white like the Jellyfin TV apps. */
-export function Button({ label, icon, onPress, hasTVPreferredFocus, selected, disabled, onFocus }: Props) {
+export function Button({ label, icon, onPress, hasTVPreferredFocus, selected, disabled, onFocus, accessibilityLabel }: Props) {
   const focus = useFocusScale();
   const { focused, scale, onBlur } = focus;
   const color = focused ? colors.bg : selected ? colors.accent : colors.text;
@@ -34,6 +36,7 @@ export function Button({ label, icon, onPress, hasTVPreferredFocus, selected, di
         onBlur={onBlur}
         disabled={disabled}
         hasTVPreferredFocus={hasTVPreferredFocus}
+        accessibilityLabel={accessibilityLabel}
         style={[styles.base, !label && styles.iconOnly, selected && styles.selected, focused && styles.focused, disabled && styles.disabled]}
       >
         {icon ? <Ionicons name={icon} size={16} color={color} /> : null}

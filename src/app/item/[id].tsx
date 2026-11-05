@@ -8,9 +8,11 @@ import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-nati
 
 import { Button } from '@/components/button';
 import { LoadingState } from '@/components/loading-state';
+import { PlayedButton } from '@/components/played-button';
 import { RequestSeasonsButton } from '@/components/request-seasons-button';
 import { Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
+import { usePlayedToggle } from '@/hooks/played';
 import { t } from '@/i18n';
 import { formatClock, formatRating, formatRuntime, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
@@ -218,6 +220,7 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
         onFocus={onFocus}
       />
       {position > 0 ? <Button icon="refresh" label={t.item.fromStart} onPress={() => play(item, 0)} onFocus={onFocus} /> : null}
+      <PlayedButton item={item} onFocus={onFocus} />
     </View>
   );
 }
@@ -238,6 +241,7 @@ function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsPr
         onFocus={onFocus}
       />
       <RequestSeasonsButton tmdbId={series.ProviderIds?.Tmdb} onFocus={onFocus} />
+      <PlayedButton item={series} onFocus={onFocus} />
     </View>
   );
 }
@@ -271,7 +275,16 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
             ))}
           </ScrollView>
           </TVFocusGuideView>
-          <Episodes key={seasonId} seriesId={seriesId} seasonId={seasonId} currentEpisode={currentEpisode} onSelect={onSelect} onFocus={onFocus} />
+          <Episodes
+            key={seasonId}
+            seriesId={seriesId}
+            seasonId={seasonId}
+            currentEpisode={currentEpisode}
+            onSelect={onSelect}
+            onFocus={onFocus}
+            // Keeps this season open once its last unwatched episode is marked, instead of moving on to the next.
+            onTogglePlayed={() => setChosen(seasonId)}
+          />
         </>
       ) : seasons ? (
         <EmptyState icon="albums-outline" title={t.item.noSeasonsTitle} message={t.item.noSeasonsMessage} />
@@ -284,17 +297,30 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
   );
 }
 
-function Episodes({ seriesId, seasonId, currentEpisode, onSelect, onFocus }: SeasonsProps & { seasonId: string }) {
+type EpisodesProps = SeasonsProps & {
+  seasonId: string;
+  /** Holding OK on an episode toggled it between watched and unwatched. */
+  onTogglePlayed: () => void;
+};
+
+function Episodes({ seriesId, seasonId, currentEpisode, onSelect, onFocus, onTogglePlayed }: EpisodesProps) {
   const { data: episodes, error, isPaused, refetch } = useQuery(libraryQueries.episodes(seriesId, seasonId));
+  const { isPlayed, toggle } = usePlayedToggle();
   const currentIndex = episodes?.findIndex(({ Id }) => Id === currentEpisode?.Id) ?? -1;
+  const togglePlayed = (episode: BaseItem) => {
+    onTogglePlayed();
+    toggle(episode);
+  };
 
   if (episodes?.length) {
+    const shown = episodes.map((episode) => ({ ...episode, UserData: { ...episode.UserData, Played: isPlayed(episode) } }));
     return (
       <Row
         title={t.item.episodes}
-        items={episodes}
+        items={shown}
         variant="landscape"
         onSelect={onSelect}
+        onLongPress={togglePlayed}
         onFocus={onFocus}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
         selectedId={currentEpisode?.Id}

@@ -9,6 +9,8 @@ export const item = defineStrings({
     /** `position` is a clock time such as "12:34". */
     resume: (position: string) => `Resume from ${position}`,
     fromStart: 'Start over',
+    markPlayed: 'Mark as watched',
+    markUnplayed: 'Mark as unwatched',
     episodes: 'Episodes',
     season: (number: number) => `Season ${number}`,
     untitled: 'Untitled',
@@ -23,6 +25,8 @@ export const item = defineStrings({
     playEpisode: (episode: string) => `Spela ${episode}`,
     resume: (position: string) => `Fortsätt från ${position}`,
     fromStart: 'Från början',
+    markPlayed: 'Markera som sedd',
+    markUnplayed: 'Markera som osedd',
     episodes: 'Avsnitt',
     season: (number: number) => `Säsong ${number}`,
     untitled: 'Namnlös',
