@@ -8,7 +8,9 @@ const SAMPLES: Record<string, unknown[]> = {
   episode: ['S1:E2', 3],
   host: ['jf.example.com', undefined],
   library: ['Movies'],
+  mbit: [85, undefined],
   position: ['12:34'],
+  profiles: ['5, 7, 8'],
   reason: ['Series Quota exceeded.'],
   seasons: [[2], [1, 3]],
   server: ['jf.example.com'],
@@ -18,7 +20,7 @@ const SAMPLES: Record<string, unknown[]> = {
 
 /** Parameters that take a number; counts that pick plurals are tried. */
 const COUNTS = [0, 1, 2, 5];
-const NUMBERS = new Set(['count', 'hours', 'minutes', 'number', 'season', 'value']);
+const NUMBERS = new Set(['channels', 'count', 'hours', 'minutes', 'number', 'season', 'value']);
 
 /** Parameter names of a function as written, so each gets a fitting sample. */
 const paramsOf = (fn: (...args: never[]) => unknown) =>

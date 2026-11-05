@@ -6,7 +6,8 @@ Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.
 - Seerr is found automatically (Streamyfin plugin config → manual address in Settings → Jellyfin host on :5055) and signed in without a password by approving a Seerr-initiated Quick Connect request with the app's own Jellyfin token.
 - ASS/SSA subtitles are rendered by libass through [ass-media](https://github.com/peerless2012/libass-android), the same setup as the Fladder client. expo-video is patched (`patches/expo-video@58.0.13.patch`) to build its ExoPlayer and MKV extractor with it, and is built from source (`expo.autolinking.android.buildFromSource` in `package.json`) because SDK 58 otherwise links a prebuilt AAR that ignores the patch.
 - Titles requested in Seerr but not yet in the library (awaiting approval, downloading, or unreleased) show up as *Snart tillgängligt* at the bottom of the home screen, with the premiere or next episode's air date when TMDB has one.
-- The device profile in `src/lib/jellyfin/playback.ts` targets MediaTek TV SoCs (HEVC/AV1/VP9/Dolby Vision, AC3/EAC3/DTS), so most files direct-play.
+- The device profile (`src/lib/jellyfin/device-profile.ts`) is built from what the device reports through a local native module (`modules/mako-codecs`), which asks the same Media3 that plays the video: hardware video decoders with their max size, level, frame rate and 10-bit support, Dolby Vision profiles, audio decoders, bitstream passthrough on the current audio route (HDMI sinks, TV speakers, Fire TV/Xiaomi surround settings) and the display's HDR formats. Jellyfin then transcodes, tone-maps or strips Dolby Vision only where the device really can't cope. Without the module it falls back to a MediaTek-tuned profile. Settings shows what was detected.
+- The bitrate limit is *Auto* by default: the connection to the server is measured once per app start with Jellyfin's bitrate test, and streams use 70 % of it (at most 120 Mbit/s). Settings offers fixed limits instead.
 
 ## Develop
 
@@ -28,7 +29,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 ### CI builds
 
-`.github/workflows/android-apk.yml` builds the same release APK (`armeabi-v7a`, signed with the template debug key) on every push to `main`, on pull requests, and on demand. Download it from the run's *Artifacts*.
+`.github/workflows/android-apk.yml` builds a universal release APK (`armeabi-v7a`, `arm64-v8a` and `x86_64`, signed with the template debug key) on every push to `main`, on pull requests, and on demand. Download it from the run's *Artifacts*.
 
 ### ADB under WSL
 

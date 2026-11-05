@@ -3,6 +3,7 @@ import { router, Stack } from 'expo-router';
 import { Suspense, use, useEffect } from 'react';
 
 import { OfflinePill } from '@/components/status-pill';
+import { warmUpThroughput } from '@/lib/bitrate';
 import { connectRemote, onRemoteCommand } from '@/lib/jellyfin/remote';
 import { syncOnlineManager } from '@/lib/network';
 import { bootstrap, useSession } from '@/lib/session';
@@ -10,6 +11,9 @@ import { colors } from '@/theme';
 
 const booted = bootstrap();
 syncOnlineManager();
+
+/** The connection is measured once the home screen has had its turn at the network. */
+const BITRATE_WARM_UP_MS = 5000;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,6 +25,11 @@ const queryClient = new QueryClient({
 function RemoteControl() {
   const session = useSession();
   useEffect(() => (session ? connectRemote(session) : undefined), [session]);
+  useEffect(() => {
+    if (!session) return;
+    const timer = setTimeout(() => void warmUpThroughput().catch(() => {}), BITRATE_WARM_UP_MS);
+    return () => clearTimeout(timer);
+  }, [session]);
   useEffect(
     () =>
       onRemoteCommand((command) => {
