@@ -33,7 +33,8 @@ function parseJson(text: string): unknown {
 
 export const libraryViewQueries = {
   library: (libraryId: string) =>
-    queryOptions({ queryKey: ['libraryView', libraryId], staleTime: Infinity, queryFn: () => read(libraryId) }),
+    // Read from the device, so offline must not pause it: cached titles still show in the stored order.
+    queryOptions({ queryKey: ['libraryView', libraryId], staleTime: Infinity, networkMode: 'always', queryFn: () => read(libraryId) }),
 };
 
 /** Stores a library's view; the default is stored as nothing, so it follows any later change to it. */
