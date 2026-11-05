@@ -80,6 +80,7 @@ const userData = z.object({
   PlaybackPositionTicks: z.number().nullish(),
   PlayedPercentage: z.number().nullish(),
   Played: z.boolean().nullish(),
+  IsFavorite: z.boolean().nullish(),
   UnplayedItemCount: z.number().nullish(),
 });
 

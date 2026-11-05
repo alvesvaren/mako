@@ -46,6 +46,7 @@ describe('carriesPlayedState', () => {
       libraryQueries.seasons('series1'),
       libraryQueries.episodes('series1', 'season1'),
       libraryQueries.latest('lib1'),
+      libraryQueries.favorites(),
       libraryQueries.library('lib1'),
       libraryQueries.search('term'),
       libraryQueries.adjacentEpisodes('series1', 'item1'),

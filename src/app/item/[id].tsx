@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -17,7 +17,7 @@ import { t } from '@/i18n';
 import { formatClock, formatRating, formatRuntime, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
-import { libraryQueries } from '@/lib/jellyfin/library';
+import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
 import { playbackQueries } from '@/lib/jellyfin/playback';
 import { discardWarm, warmUp } from '@/lib/player';
 import { getSession } from '@/lib/session';
@@ -221,6 +221,7 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
       />
       {position > 0 ? <Button icon="refresh" label={t.item.fromStart} onPress={() => play(item, 0)} onFocus={onFocus} /> : null}
       <PlayedButton item={item} onFocus={onFocus} />
+      {item.Type === 'Movie' ? <FavoriteButton item={item} onFocus={onFocus} /> : null}
     </View>
   );
 }
@@ -242,7 +243,33 @@ function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsPr
       />
       <RequestSeasonsButton tmdbId={series.ProviderIds?.Tmdb} onFocus={onFocus} />
       <PlayedButton item={series} onFocus={onFocus} />
+      <FavoriteButton item={series} onFocus={onFocus} />
     </View>
+  );
+}
+
+/**
+ * A heart that adds the item to the favorites row on home. Shows the new state as soon as it is
+ * pressed, and keeps it until the item has been refetched; reverts if the server refuses.
+ */
+function FavoriteButton({ item, onFocus }: { item: BaseItem; onFocus: () => void }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: (favorite: boolean) => setFavorite(item.Id, favorite),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: libraryQueries.item(item.Id).queryKey }),
+        queryClient.invalidateQueries({ queryKey: libraryQueries.favorites().queryKey }),
+      ]),
+  });
+  const favorite = toggle.isPending ? toggle.variables : Boolean(item.UserData?.IsFavorite);
+  return (
+    <Button
+      icon={favorite ? 'heart' : 'heart-outline'}
+      accessibilityLabel={favorite ? t.item.removeFavorite : t.item.addFavorite}
+      onPress={() => !toggle.isPending && toggle.mutate(!favorite)}
+      onFocus={onFocus}
+    />
   );
 }
 
