@@ -29,7 +29,6 @@ export const item = defineStrings({
     airs: (day: string) => `Out ${day}`,
     /** `date` is a short date such as "3 Nov". */
     aired: (date: string) => `Out since ${date}`,
-    noAirDate: 'No date yet',
     willDownload: 'Will download',
     missing: 'Missing',
   },
@@ -54,7 +53,6 @@ export const item = defineStrings({
     episode: (number: number) => `Avsnitt ${number}`,
     airs: (day: string) => `Släpps ${day}`,
     aired: (date: string) => `Släpptes ${date}`,
-    noAirDate: 'Inget datum än',
     willDownload: 'Kommer hämtas',
     missing: 'Saknas',
   },

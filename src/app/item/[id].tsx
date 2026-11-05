@@ -391,7 +391,7 @@ function Episodes({ seriesId, season, seerr, currentEpisode, onSelect, onFocus, 
   const episodes = unlisted ? [] : library;
   const { pending, loading } = usePendingEpisodes(seerr, season.IndexNumber, episodes);
   const { data: series } = useQuery(libraryQueries.item(seriesId));
-  // The series' own landscape art, thumb or backdrop, while TMDB has no still for the episode.
+  // The series' own landscape art, thumb or backdrop, while the episode has no still yet.
   const fallbackImage = series && landscapeUrl(series, cardSize.landscape);
   const { isPlayed, toggle } = usePlayedToggle();
   const togglePlayed = (episode: BaseItem) => {

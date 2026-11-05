@@ -70,10 +70,10 @@ const badgeOf: Record<PendingState, string | undefined> = {
   untracked: undefined,
 };
 
-/** When it airs, or how far its download has come. */
+/** When it airs, or how far its download has come; nothing while it has no date yet. */
 function subtitleOf({ airDate, aired, download }: PendingEpisode) {
   if (download) return [t.home.percent(download.percent), download.eta && t.home.timeLeft(formatTimeLeft(download.eta))].filter(Boolean).join(' · ');
-  if (!airDate) return t.item.noAirDate;
+  if (!airDate) return undefined;
   return aired ? t.item.aired(formatDay(airDate)) : t.item.airs(formatAirDay(airDate));
 }
 
