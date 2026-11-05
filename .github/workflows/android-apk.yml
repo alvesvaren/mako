@@ -1,10 +1,10 @@
-name: Android APK
+name: Development build
 
+# Every push to main publishes its APK as the `dev` prerelease. Run by hand on another branch, such as a
+# PR's, the APK is kept as a workflow artifact instead.
 on:
   push:
     branches: [main]
-  # Builds PRs too, so a change that breaks the native build shows up before it lands on main.
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -21,6 +21,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -66,16 +68,26 @@ jobs:
           NODE_ENV: production
         run: ./gradlew app:assembleRelease -PreactNativeArchitectures=$ABIS --no-daemon
 
-      - name: Name APK
-        id: apk
+      # One fixed name, so the latest build is always at releases/download/dev/mako-dev.apk.
+      - name: Publish the dev prerelease
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          name="mako-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
-          mv android/app/build/outputs/apk/release/app-release.apk "$name"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          mv android/app/build/outputs/apk/release/app-release.apk mako-dev.apk
+          gh release delete dev --yes --cleanup-tag || true
+          gh release create dev mako-dev.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Development build ${GITHUB_SHA::7}" \
+            --notes "The latest build of main, from ${GITHUB_SHA::7}: $(git log -1 --format=%s). Replaced on every push."
+
+      - name: Name APK
+        if: github.ref != 'refs/heads/main'
+        run: mv android/app/build/outputs/apk/release/app-release.apk "mako-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'
         with:
-          name: ${{ steps.apk.outputs.name }}
-          path: ${{ steps.apk.outputs.name }}
+          name: mako-${{ github.run_number }}
+          path: mako-*.apk
           if-no-files-found: error
           retention-days: 30

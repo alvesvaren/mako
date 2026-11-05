@@ -31,7 +31,9 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 ### CI builds
 
-`.github/workflows/android-apk.yml` builds a universal release APK (`armeabi-v7a`, `arm64-v8a` and `x86_64`, signed with the template debug key) on every push to `main`, on pull requests, and on demand. Download it from the run's *Artifacts*.
+- Pull requests run the typecheck and tests only (`.github/workflows/test.yml`).
+- Every push to `main` builds a universal release APK (`armeabi-v7a`, `arm64-v8a` and `x86_64`, signed with the template debug key) and publishes it as the `dev` prerelease, replaced each time: [`mako-dev.apk`](https://github.com/alvesvaren/mako/releases/download/dev/mako-dev.apk) (`.github/workflows/android-apk.yml`).
+- To build another branch, such as a PR's, run *Development build* by hand on it; the APK is then under the run's *Artifacts*.
 
 ### ADB under WSL
 
