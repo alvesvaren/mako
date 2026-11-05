@@ -1,6 +1,6 @@
 import { defineStrings } from '../define';
 
-/** Home rows, library tabs and grids, and the requested-title cards shown in them. */
+/** Home rows, library tabs and grids and their sort menu, and the requested-title cards shown in them. */
 export const home = defineStrings({
   en: {
     homeTab: 'Home',
@@ -14,6 +14,12 @@ export const home = defineStrings({
     noLibrariesMessage: 'This account has no movie or series libraries on the server.',
     libraryEmptyTitle: 'Empty library',
     libraryEmptyMessage: (library: string) => `${library} has no movies or series yet.`,
+    sortName: 'A–Z',
+    sortAdded: 'Recently added',
+    sortYear: 'Release year',
+    unplayedOnly: 'Unwatched only',
+    allWatchedTitle: 'All watched',
+    allWatchedMessage: (library: string) => `Everything in ${library} has been watched.`,
     staleNotice: 'Couldn’t refresh',
     downloading: 'Downloading',
     requested: 'Requested',
@@ -37,6 +43,12 @@ export const home = defineStrings({
     noLibrariesMessage: 'Kontot har inga film- eller seriebibliotek på servern.',
     libraryEmptyTitle: 'Tomt bibliotek',
     libraryEmptyMessage: (library: string) => `${library} har inga filmer eller serier än.`,
+    sortName: 'A–Ö',
+    sortAdded: 'Senast tillagd',
+    sortYear: 'Utgivningsår',
+    unplayedOnly: 'Bara osedda',
+    allWatchedTitle: 'Allt är sett',
+    allWatchedMessage: (library: string) => `Allt i ${library} är redan sett.`,
     staleNotice: 'Kunde inte uppdatera',
     downloading: 'Hämtar',
     requested: 'Begärd',

@@ -1,4 +1,5 @@
 import { carriesPlayedState, libraryQueries, setPlayed } from '@/lib/jellyfin/library';
+import { DEFAULT_VIEW } from '@/lib/library-view';
 import { playbackQueries } from '@/lib/jellyfin/playback';
 import { seerrQueries } from '@/lib/seerr';
 import { signIn } from '@/lib/session';
@@ -47,7 +48,7 @@ describe('carriesPlayedState', () => {
       libraryQueries.episodes('series1', 'season1'),
       libraryQueries.latest('lib1'),
       libraryQueries.favorites(),
-      libraryQueries.library('lib1'),
+      libraryQueries.library('lib1', DEFAULT_VIEW),
       libraryQueries.search('term'),
       libraryQueries.adjacentEpisodes('series1', 'item1'),
     ].map(({ queryKey }) => queryKey);

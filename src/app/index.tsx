@@ -5,6 +5,7 @@ import { BackHandler, ScrollView, StyleSheet, TVFocusGuideView, View } from 'rea
 
 import { Button, type IconName } from '@/components/button';
 import { LibraryGrid } from '@/components/library-grid';
+import { LibraryMenu, LibraryViewButton } from '@/components/library-menu';
 import { LoadFallback, loadState } from '@/components/query-state';
 import { Row } from '@/components/row';
 import { EmptyState } from '@/components/state-view';
@@ -26,17 +27,17 @@ export default function Home() {
   return <HomeContent />;
 }
 
-/** While a library is shown, Back returns to the home view instead of leaving the app. */
-function useBackToHome(inLibrary: boolean, goHome: () => void) {
+/** Back runs `onBack` while there is one, instead of leaving the app. */
+function useBack(onBack: (() => void) | undefined) {
   useFocusEffect(
     useCallback(() => {
-      if (!inLibrary) return;
+      if (!onBack) return;
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        goHome();
+        onBack();
         return true;
       });
       return () => subscription.remove();
-    }, [inLibrary, goHome]),
+    }, [onBack]),
   );
 }
 
@@ -47,17 +48,34 @@ function HomeContent() {
   const shown = views.data?.find(({ Id }) => Id === library);
   // After switching, focus stays on the tabs; on launch it starts in the first row.
   const [switched, setSwitched] = useState(false);
+  // The sort menu of the shown library. Once closed, focus goes back to the button that opened it.
+  const [menu, setMenu] = useState<'open' | 'closed'>();
+  const closeMenu = () => setMenu('closed');
 
   const show = (id: string | undefined) => {
     setSwitched(true);
+    setMenu(undefined);
     router.setParams({ library: id });
   };
-  useBackToHome(Boolean(shown), () => show(undefined));
+  // Back closes the menu, then returns from a library to the home view.
+  useBack(menu === 'open' ? closeMenu : shown ? () => show(undefined) : undefined);
 
   const tabs = (
-    <Tabs views={views.data ?? []} shown={shown?.Id} onShow={show} focusShown={switched || !resume.data?.length} />
+    <Tabs
+      views={views.data ?? []}
+      shown={shown?.Id}
+      onShow={show}
+      focusShown={switched || !resume.data?.length}
+      viewButton={shown && <LibraryViewButton libraryId={shown.Id} onPress={() => setMenu('open')} hasTVPreferredFocus={menu === 'closed'} />}
+    />
   );
-  return shown ? <LibraryGrid key={shown.Id} library={shown} header={tabs} /> : <HomeRows header={tabs} autoFocus={!switched} />;
+  if (!shown) return <HomeRows header={tabs} autoFocus={!switched} />;
+  return (
+    <View style={styles.screen}>
+      <LibraryGrid key={shown.Id} library={shown} header={tabs} />
+      {menu === 'open' ? <LibraryMenu libraryId={shown.Id} onClose={closeMenu} /> : null}
+    </View>
+  );
 }
 
 type TabsProps = {
@@ -67,13 +85,16 @@ type TabsProps = {
   onShow: (id: string | undefined) => void;
   /** Gives the shown tab focus when it mounts. */
   focusShown: boolean;
+  /** The shown library's sort button, beside search. */
+  viewButton?: React.ReactElement;
 };
 
 /**
- * Home and the libraries as tabs that switch the content below in place, then search and settings.
+ * Home and the libraries as tabs that switch the content below in place, then the shown library's sort
+ * button, search and settings.
  * Focus coming up from the content returns to the last focused tab, not whichever button is nearest.
  */
-function Tabs({ views, shown, onShow, focusShown }: TabsProps) {
+function Tabs({ views, shown, onShow, focusShown, viewButton }: TabsProps) {
   return (
     <TVFocusGuideView autoFocus trapFocusLeft trapFocusRight style={styles.tabs} scrollSnapOffset={space.lg}>
       <Button icon="home-outline" label={t.home.homeTab} selected={!shown} onPress={() => onShow(undefined)} hasTVPreferredFocus={focusShown && !shown} />
@@ -88,6 +109,7 @@ function Tabs({ views, shown, onShow, focusShown }: TabsProps) {
         />
       ))}
       <View style={styles.spacer} />
+      {viewButton}
       <Button icon="search" onPress={() => router.push('/search')} />
       <Button icon="settings-outline" onPress={() => router.push('/settings')} />
     </TVFocusGuideView>
