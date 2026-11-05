@@ -26,11 +26,11 @@ function candidateUrls(input: string) {
 }
 
 /** Resolves user input like `jellyfin.lan` or `10.0.0.5:8096` to a reachable server. */
-async function probe(url: string): Promise<ServerInfo | null> {
+async function probe(url: string, deviceId: string): Promise<ServerInfo | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    const info = await serverRequest(url, 'System/Info/Public', publicInfo, { signal: controller.signal });
+    const info = await serverRequest(url, 'System/Info/Public', publicInfo, { deviceId, signal: controller.signal });
     return { url, name: info.ServerName ?? url };
   } catch {
     return null;
@@ -40,28 +40,33 @@ async function probe(url: string): Promise<ServerInfo | null> {
 }
 
 /** Probes all candidates at once but prefers them in order, so https wins over http. */
-export async function findServer(input: string): Promise<ServerInfo> {
-  for (const pending of candidateUrls(input).map(probe)) {
+export async function findServer(input: string, deviceId: string): Promise<ServerInfo> {
+  for (const pending of candidateUrls(input).map((url) => probe(url, deviceId))) {
     const server = await pending;
     if (server) return server;
   }
   throw new Error(t.login.serverNotFound);
 }
 
-export async function startQuickConnect(server: string) {
-  const enabled = await serverRequest(server, 'QuickConnect/Enabled', z.boolean());
+/**
+ * The device id passed through a Quick Connect sign-in becomes the new user's own: the server issues
+ * the token to the device that initiated the request.
+ */
+export async function startQuickConnect(server: string, deviceId: string) {
+  const enabled = await serverRequest(server, 'QuickConnect/Enabled', z.boolean(), { deviceId });
   if (!enabled) throw new Error(t.login.quickConnectDisabled);
-  return serverRequest(server, 'QuickConnect/Initiate', quickConnectState, { method: 'POST' });
+  return serverRequest(server, 'QuickConnect/Initiate', quickConnectState, { method: 'POST', deviceId });
 }
 
-export function checkQuickConnect(server: string, secret: string) {
-  return serverRequest(server, 'QuickConnect/Connect', quickConnectState, { query: { secret } });
+export function checkQuickConnect(server: string, secret: string, deviceId: string) {
+  return serverRequest(server, 'QuickConnect/Connect', quickConnectState, { query: { secret }, deviceId });
 }
 
-export async function finishQuickConnect({ url, name }: ServerInfo, secret: string): Promise<Session> {
+export async function finishQuickConnect({ url, name }: ServerInfo, secret: string, deviceId: string): Promise<Session> {
   const { AccessToken, User } = await serverRequest(url, 'Users/AuthenticateWithQuickConnect', authResult, {
     method: 'POST',
     body: { Secret: secret },
+    deviceId,
   });
-  return { server: url, serverName: name, token: AccessToken, userId: User.Id, userName: User.Name };
+  return { server: url, serverName: name, token: AccessToken, userId: User.Id, userName: User.Name, deviceId };
 }
