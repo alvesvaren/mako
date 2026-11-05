@@ -13,6 +13,13 @@ concurrency:
 
 env:
   EXPO_TV: '1'
+  # CMake (3.17+) reads these, so every native module compiles through ccache. Most C++ is unchanged
+  # between builds, and Gradle never caches native compiles itself.
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  # android/ is generated anew each run, so its headers are always new; their contents still decide hits.
+  CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
   # One universal APK: 32-bit ARM (many TVs and older sticks), 64-bit ARM (Shield, Google TV
   # Streamer) and x86_64 (the Android TV emulator).
   ABIS: armeabi-v7a,arm64-v8a,x86_64
@@ -49,6 +56,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: android-${{ runner.os }}
+          max-size: 2G
+
       - run: pnpm install --frozen-lockfile
 
       - name: Typecheck
@@ -61,12 +73,16 @@ jobs:
         run: pnpm prebuild
 
       # Release builds embed the JS bundle and are signed with the template's debug key,
-      # the same as local builds, so `adb install -r` works over either.
+      # the same as local builds, so `adb install -r` works over either. The build cache reuses
+      # unchanged Kotlin and Java outputs; lint vital is skipped, as nothing reads its report here.
       - name: Build release APK
         working-directory: android
         env:
           NODE_ENV: production
-        run: ./gradlew app:assembleRelease -PreactNativeArchitectures=$ABIS --no-daemon
+        run: ./gradlew app:assembleRelease -PreactNativeArchitectures=$ABIS --no-daemon --build-cache -x lintVitalRelease
+
+      - name: ccache hit rate
+        run: ccache --show-stats
 
       # One fixed name, so the latest build is always at releases/download/dev/mako-dev.apk.
       - name: Publish the dev prerelease
