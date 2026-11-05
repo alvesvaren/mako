@@ -1,17 +1,85 @@
 # Mako
 
-Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.88, Media3 playback via `expo-video`.
+A fast, minimal Jellyfin client for Android TV. Mako asks your TV what it can decode and direct-plays everything it can. It draws anime subtitles the way they were typeset, and you can request missing movies and episodes from Seerr without picking up your phone.
 
-- Sign-in is Quick Connect only; the server address is typed once.
-- Seerr is found automatically (Streamyfin plugin config → manual address in Settings → Jellyfin host on :5055) and signed in without a password by approving a Seerr-initiated Quick Connect request with the app's own Jellyfin token.
-- ASS/SSA subtitles are rendered by libass through [ass-media](https://github.com/peerless2012/libass-android), the same setup as the Fladder client. expo-video is patched (`patches/expo-video@58.0.13.patch`) to build its ExoPlayer and MKV extractor with it, and is built from source (`expo.autolinking.android.buildFromSource` in `package.json`) because SDK 58 otherwise links a prebuilt AAR that ignores the patch.
-- Titles requested in Seerr but not yet in the library (awaiting approval, downloading, or unreleased) show up as *Snart tillgängligt* at the bottom of the home screen, with the premiere or next episode's air date when TMDB has one.
-- The device profile (`src/lib/jellyfin/device-profile.ts`) is built from what the device reports through a local native module (`modules/mako-codecs`), which asks the same Media3 that plays the video: hardware video decoders with their max size, level, frame rate and 10-bit support, Dolby Vision profiles, audio decoders, bitstream passthrough on the current audio route (HDMI sinks, TV speakers, Fire TV/Xiaomi surround settings) and the display's HDR formats. Jellyfin then transcodes, tone-maps or strips Dolby Vision only where the device really can't cope. Without the module it falls back to a MediaTek-tuned profile. Settings shows what was detected.
-- The bitrate limit is *Auto* by default: the connection to the server is measured once per app start with Jellyfin's bitrate test, and streams use 70 % of it (at most 120 Mbit/s). Settings offers fixed limits instead.
-- When Seerr is connected, a series page shows when its next episode airs. Dates come from TMDB via Seerr's `nextEpisodeToAir`, so only one episode ahead.
-- A series' episode list also shows, faded, every episode TMDB lists that the library lacks (Seerr's `tv/:id/season/:n`): its air date, *Kommer hämtas* when its season is in Sonarr, its download progress from Sonarr's queue, or *Saknas*. Seasons still to come or on their way get their own tabs.
+Built with Expo SDK 58 and react-native-tvos 0.88. Playback runs on Media3 through `expo-video`.
+
+**[Download the latest build (`mako-dev.apk`)](https://github.com/alvesvaren/mako/releases/download/dev/mako-dev.apk)**
+
+## Features
+
+### Plays the file as it is, when the TV can
+
+- Mako builds its device profile from what the TV reports, through the local native module `modules/mako-codecs`. The module asks the same Media3 that plays the video. It reads hardware decoders with their max size, level, frame rate and 10-bit support, plus Dolby Vision profiles, audio decoders, the display's HDR formats, and bitstream passthrough on the current audio route.
+- Jellyfin transcodes, tone-maps or strips Dolby Vision only where the TV can't cope. **Settings** shows what Mako detected.
+- Without the module, Mako falls back to a profile tuned for MediaTek TVs.
+- The bitrate limit is **Auto** by default. Mako measures the connection to the server once per start and lets streams use 70 % of it, up to 120 Mbit/s. **Settings** also offers fixed limits.
+- A badge in the control bar shows the method: direct play, direct stream, or transcoding. Open it to see the source and delivered streams, and the reasons the server gave for transcoding.
+
+### A player that keeps up with the remote
+
+- The details page preloads the stream, so playback starts the moment you press **Play**.
+- Hold left or right to scrub, with trickplay thumbnails above the seek bar.
+- When the TV's hardware decoder crashes during a seek, Mako reopens the stream at the same position.
+- Mako resumes where you stopped, including a rewatch of something already marked played.
+- Progress goes back to Jellyfin. The Jellyfin dashboard and other clients can play, pause and seek on the TV.
+
+### Subtitles and audio
+
+- libass renders ASS and SSA subtitles through [ass-media](https://github.com/peerless2012/libass-android), the same setup as the Fladder client.
+- Mako draws external SRT and WebVTT subtitles itself. The server never has to burn them in and transcode.
+- Each series remembers your audio and subtitle choice. The next episode picks the track with the same language, and the same title when there are several.
+
+### Intro and credit skipping
+
+- Mako reads intro, recap, preview, ad and credit segments from the server or a plugin such as Intro Skipper.
+- By default each segment shows a **Skip** button. An admin can hide segments or skip them automatically per type through the Streamyfin plugin.
+- At the credits of an episode, the button reads **Next episode** and plays it.
+
+### Seerr built in
+
+- Mako finds Seerr on its own. It checks the address in **Settings** first, then the Streamyfin plugin's config, then port 5055 on the Jellyfin host.
+- You never type a Seerr password. Mako starts a Quick Connect request in Seerr and approves it with its own Jellyfin session.
+- Search covers the library and Seerr in one list. Request a movie, a whole series, or only the seasons you pick.
+- A series' details page offers the seasons the library is missing.
+- Requested titles continue at the end of each library grid in its default order. Each card shows its status, download progress and time left, or the premiere or next episode's air date. Press twice to withdraw a request.
+- A series page shows when the next episode airs.
+- The episode list also shows, faded, every episode TMDB lists that the library lacks. Each one shows its air date, **Will download** when Sonarr has its season, its download progress, or **Missing**. Seasons still to come or on their way get their own tabs.
+
+### Browsing
+
+- Home has **Continue watching**, **Next up**, **Favorites**, and the newest titles per library, with a tab for each movie and series library.
+- Sort a library A–Z, by recently added or by release year, or show only unwatched titles. Mako remembers the choice per library.
+- On a series, you pick the season and episode in place on the details page.
+- Mark a title as watched or unwatched with a button. On an episode, hold OK.
+- Add movies and series to favorites with the heart on their page.
+- Cards show how far you got, or how many episodes are left in a series you have started.
+
+### Several users on one TV
+
+- Save several Jellyfin users and switch between them from **Settings**.
+- Turn off **Remember selected profile**, and Mako asks who is watching each time it starts.
+- Each user signs in as a device of their own, so the Jellyfin dashboard keeps their sessions apart.
+
+### The rest
+
+- Sign-in is Quick Connect only. Type the server address once, as `jellyfin.lan` or `10.0.0.5:8096`, and Mako finds the scheme and port.
+- When the network drops, screens pause instead of failing and refresh once it returns. An unreachable server, an expired session and an empty library each get their own screen.
+- The UI is in English and Swedish, picked from the TV's language.
+
+## What you need
+
+- An Android TV device. The APK runs on `armeabi-v7a`, `arm64-v8a` and `x86_64`.
+- A Jellyfin server with Quick Connect turned on.
+- Optional: Seerr for requests and upcoming episodes, the Streamyfin plugin for Seerr discovery and skip settings, and Intro Skipper or another segment provider for skipping.
+
+## Install
+
+Every push to `main` publishes a release APK as the `dev` prerelease, replacing the previous one. To install, download [`mako-dev.apk`](https://github.com/alvesvaren/mako/releases/download/dev/mako-dev.apk) and sideload it with adb. The APK is signed with the template debug key.
 
 ## Develop
+
+Mako uses pnpm. The build needs JDK 17 and the Android SDK on `PATH`, which `~/Android/env.sh` sets up.
 
 ```bash
 source ~/Android/env.sh
@@ -20,24 +88,43 @@ pnpm prebuild                       # regenerates android/ for TV (EXPO_TV=1)
 cd android && ./gradlew app:assembleDebug -PreactNativeArchitectures=armeabi-v7a
 ```
 
-The TV (TCL, Android TV 14) is 32-bit ARM, hence `armeabi-v7a`. Rebuild native code only after adding a package with native code; JS changes hot-reload.
+The test TV (TCL, Android TV 14) is 32-bit ARM, hence `armeabi-v7a`. Rebuild native code only after adding a package with native code. JS changes hot-reload.
 
-Fast refresh remounts the player and can leave a stale ExoPlayer behind; force-stop the app before judging playback. For real-world speed, install a release build (signed with the debug key, no Metro needed):
+Before you open a pull request, run the same checks as CI:
+
+```bash
+pnpm typecheck
+```
+
+```bash
+pnpm test
+```
+
+### Test playback on a release build
+
+Fast refresh remounts the player and can leave a stale ExoPlayer behind. Force-stop the app before you judge playback. To see real-world speed, install a release build. It is signed with the debug key and runs without Metro.
 
 ```bash
 cd android && EXPO_TV=1 NODE_ENV=production ./gradlew app:assembleRelease -PreactNativeArchitectures=armeabi-v7a
-adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+```bash
+adb install -r android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ### CI builds
 
-- Pull requests run the typecheck and tests only (`.github/workflows/test.yml`).
-- Every push to `main` builds a universal release APK (`armeabi-v7a`, `arm64-v8a` and `x86_64`, signed with the template debug key) and publishes it as the `dev` prerelease, replaced each time: [`mako-dev.apk`](https://github.com/alvesvaren/mako/releases/download/dev/mako-dev.apk) (`.github/workflows/android-apk.yml`).
-- To build another branch, such as a PR's, run *Development build* by hand on it; the APK is then under the run's *Artifacts*.
+- Pull requests run the typecheck and tests only, in `.github/workflows/test.yml`.
+- Every push to `main` runs `.github/workflows/android-apk.yml`. It builds a universal release APK and publishes it as the `dev` prerelease.
+- To build another branch, such as a PR's, run **Development build** by hand on it. The APK is then under the run's **Artifacts**.
 
-### ADB under WSL
+### expo-video is patched and built from source
 
-The daemonized adb server hangs under WSL mirrored networking, so run it in the foreground without mDNS:
+`patches/expo-video@58.0.13.patch` builds the ExoPlayer and MKV extractor in `expo-video` with ass-media, so libass renders ASS subtitles. SDK 58 links a prebuilt AAR that ignores the patch, so `package.json` lists `expo-video` under `expo.autolinking.android.buildFromSource`. Keep both when you upgrade `expo-video`.
+
+### Run adb in the foreground under WSL
+
+The adb daemon hangs under WSL mirrored networking. Run the server in the foreground without mDNS:
 
 ```bash
 ADB_MDNS=0 adb nodaemon server &
