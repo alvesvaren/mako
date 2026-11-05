@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { getDeviceId, type Session } from '../session';
+import type { Session } from '../session';
 import { api, buildUrl, TICKS_PER_SECOND } from './api';
 
 const MAX_RETRY_MS = 30_000;
@@ -43,7 +43,7 @@ function reportCapabilities() {
 }
 
 /** Keeps a session socket open with reconnects; returns a function that closes it. */
-export function connectRemote({ server, token }: Session) {
+export function connectRemote({ server, token, deviceId }: Session) {
   let socket: WebSocket | undefined;
   let keepAlive: ReturnType<typeof setInterval> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +67,7 @@ export function connectRemote({ server, token }: Session) {
   };
 
   const open = () => {
-    socket = new WebSocket(buildUrl(server.replace(/^http/, 'ws'), 'socket', { ApiKey: token, deviceId: getDeviceId() }));
+    socket = new WebSocket(buildUrl(server.replace(/^http/, 'ws'), 'socket', { ApiKey: token, deviceId }));
     socket.onopen = () => {
       attempt = 0;
       reportCapabilities();

@@ -136,20 +136,32 @@ async function signIn(base: string) {
 const ADMIN = 2;
 const MANAGE_REQUESTS = 16;
 
+/** Who Seerr's cookie signs in as, and the Jellyfin user that account belongs to. */
 const me = z
-  .object({ id: z.number(), displayName: z.string().nullish(), permissions: z.number() })
-  .transform(({ permissions, ...user }) => ({ ...user, canManage: (permissions & (ADMIN | MANAGE_REQUESTS)) !== 0 }));
+  .object({ id: z.number(), displayName: z.string().nullish(), permissions: z.number(), jellyfinUserId: z.string().nullish() })
+  .transform(({ permissions, jellyfinUserId, ...user }) => ({
+    jellyfinUserId,
+    user: { ...user, canManage: (permissions & (ADMIN | MANAGE_REQUESTS)) !== 0 },
+  }));
 
-export type SeerrUser = z.infer<typeof me>;
+export type SeerrUser = z.infer<typeof me>['user'];
 
+const sameId = (a: string, b: string) => a.replaceAll('-', '').toLowerCase() === b.replaceAll('-', '').toLowerCase();
+
+/**
+ * Seerr's cookie outlives a switch of Jellyfin user, so a Seerr session that belongs to someone else is
+ * replaced by signing in again as the active user.
+ */
 async function connect() {
   const base = await discover();
   if (!base) return null;
-  const user = await seerr(base, 'auth/me', me).catch(async (error: unknown) => {
-    if (!(error instanceof HttpError) || error.status !== 401) throw error;
-    await signIn(base);
-    return seerr(base, 'auth/me', me);
+  const current = await seerr(base, 'auth/me', me).catch((error: unknown) => {
+    if (error instanceof HttpError && error.status === 401) return null;
+    throw error;
   });
+  if (current?.jellyfinUserId && sameId(current.jellyfinUserId, requireSession().userId)) return { base, user: current.user };
+  await signIn(base);
+  const { user } = await seerr(base, 'auth/me', me);
   return { base, user };
 }
 

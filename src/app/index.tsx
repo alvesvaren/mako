@@ -13,7 +13,7 @@ import { t } from '@/i18n';
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries } from '@/lib/jellyfin/library';
 import { useOnline } from '@/lib/network';
-import { useSession } from '@/lib/session';
+import { useAccounts, useSession } from '@/lib/session';
 import { colors, motion, space } from '@/theme';
 
 const openItem = ({ Id }: BaseItem) => router.push({ pathname: '/item/[id]', params: { id: Id } });
@@ -22,8 +22,10 @@ const libraryIcon: Record<string, IconName> = { movies: 'film-outline', tvshows:
 
 export default function Home() {
   const session = useSession();
-  if (!session) return <Redirect href="/login" />;
-  return <HomeContent />;
+  const { sessions } = useAccounts();
+  if (!session) return <Redirect href={sessions.length ? '/profiles' : '/login'} />;
+  // A new user gets fresh queries rather than the previous user's results.
+  return <HomeContent key={session.userId} />;
 }
 
 /** While a library is shown, Back returns to the home view instead of leaving the app. */

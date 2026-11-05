@@ -1,6 +1,6 @@
 import { PixelRatio } from 'react-native';
 
-import { requireSession } from '../session';
+import { requireSession, type Session } from '../session';
 import { buildUrl, type BaseItem } from './api';
 
 type ImageType = 'Primary' | 'Backdrop' | 'Thumb' | 'Logo';
@@ -9,8 +9,9 @@ type ImageRef = { itemId: string; type: ImageType; tag: string };
 
 const QUALITY = 90;
 
+const px = (dp?: number) => (dp ? PixelRatio.getPixelSizeForLayoutSize(dp) : undefined);
+
 function toUrl({ itemId, type, tag }: ImageRef, size: { width?: number; height?: number }) {
-  const px = (dp?: number) => (dp ? PixelRatio.getPixelSizeForLayoutSize(dp) : undefined);
   return buildUrl(requireSession().server, `Items/${itemId}/Images/${type}`, {
     tag,
     quality: QUALITY,
@@ -63,3 +64,8 @@ export const posterUrl = sized(posterRef);
 export const landscapeUrl = sized(landscapeRef);
 export const backdropUrl = sized(backdropRef);
 export const logoUrl = sized(logoRef);
+
+/** A saved user's profile picture; the server answers 404 when they have none. Needs no active session. */
+export function userImageUrl({ server, userId }: Session, size: number) {
+  return buildUrl(server, `Users/${userId}/Images/Primary`, { quality: QUALITY, fillWidth: px(size), fillHeight: px(size) });
+}

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
-import { Redirect } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -14,13 +14,13 @@ import { supportRows } from '@/lib/capabilities-text';
 import { classifyError } from '@/lib/errors';
 import { useOnline } from '@/lib/network';
 import { getSeerrOverride, seerrQueries, setSeerrOverride } from '@/lib/seerr';
-import { signOut, useSession } from '@/lib/session';
+import { setRememberProfile, signOut, useAccounts, useSession } from '@/lib/session';
 import { colors, space, type } from '@/theme';
 
 export default function Settings() {
   const session = useSession();
-  const queryClient = useQueryClient();
-  if (!session) return <Redirect href="/login" />;
+  // Signing out leaves this screen on its way home; it has nothing to show without a user.
+  if (!session) return null;
 
   return (
     <View style={styles.screen}>
@@ -35,19 +35,46 @@ export default function Settings() {
           </View>
           <BitratePicker />
           <SeerrOverride />
-          <View style={styles.actions}>
-            <Button
-              icon="log-out-outline"
-              label={t.settings.signOut}
-              onPress={async () => {
-                await signOut();
-                queryClient.clear();
-              }}
-            />
-          </View>
+          <Users />
         </View>
         <PlaybackSupport />
       </View>
+    </View>
+  );
+}
+
+/** With one user this is just sign out and add; switching and the launch picker appear with a second. */
+function Users() {
+  const { sessions, remember } = useAccounts();
+  const several = sessions.length >= 2;
+
+  return (
+    <View style={styles.group}>
+      <View style={styles.choices}>
+        {several ? <Button icon="people-outline" label={t.settings.switchUser} onPress={() => router.push('/profiles')} /> : null}
+        <Button icon="person-add-outline" label={t.settings.addUser} onPress={() => router.push('/login')} />
+        <Button
+          icon="log-out-outline"
+          label={t.settings.signOut}
+          onPress={() => {
+            void signOut();
+            router.dismissTo('/');
+          }}
+        />
+      </View>
+      {several ? (
+        <>
+          <View style={styles.choices}>
+            <Button
+              icon={remember ? 'checkbox' : 'square-outline'}
+              label={t.settings.rememberProfile}
+              selected={remember}
+              onPress={() => void setRememberProfile(!remember)}
+            />
+          </View>
+          <Text style={type.caption}>{t.settings.rememberProfileHint}</Text>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -176,5 +203,4 @@ const styles = StyleSheet.create({
   overrideRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   flex: { flex: 1 },
   error: { color: colors.danger },
-  actions: { flexDirection: 'row' },
 });

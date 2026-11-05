@@ -6,7 +6,7 @@ import { OfflinePill } from '@/components/status-pill';
 import { warmUpThroughput } from '@/lib/bitrate';
 import { connectRemote, onRemoteCommand } from '@/lib/jellyfin/remote';
 import { syncOnlineManager } from '@/lib/network';
-import { bootstrap, useSession } from '@/lib/session';
+import { bootstrap, onUserChange, useSession } from '@/lib/session';
 import { colors } from '@/theme';
 
 const booted = bootstrap();
@@ -20,6 +20,9 @@ const queryClient = new QueryClient({
     queries: { staleTime: 60_000, gcTime: 30 * 60_000, retry: 1, refetchOnWindowFocus: false },
   },
 });
+
+// Nothing cached is keyed by user, so another user starts from an empty cache, before anything renders.
+onUserChange(() => queryClient.clear());
 
 /** Keeps the session socket open so the Jellyfin dashboard can start and control playback. */
 function RemoteControl() {

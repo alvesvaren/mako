@@ -16,11 +16,11 @@ export class HttpError extends Error {
   }
 }
 
-export function authorization(token?: string) {
+export function authorization(token?: string, deviceId = getDeviceId()) {
   const fields = {
     Client: CLIENT_NAME,
     Device: DEVICE_NAME,
-    DeviceId: getDeviceId(),
+    DeviceId: deviceId,
     Version: CLIENT_VERSION,
     ...(token ? { Token: token } : {}),
   };
@@ -35,6 +35,8 @@ type RequestOptions = {
   query?: Query;
   body?: unknown;
   token?: string;
+  /** Defaults to the active user's; a sign-in in progress has its own. */
+  deviceId?: string;
   signal?: AbortSignal;
 };
 
@@ -53,13 +55,13 @@ export async function serverRequest<S extends z.ZodType>(
   server: string,
   path: string,
   schema: S,
-  { method = 'GET', query, body, token, signal }: RequestOptions = {},
+  { method = 'GET', query, body, token, deviceId, signal }: RequestOptions = {},
 ): Promise<z.infer<S>> {
   const response = await fetch(buildUrl(server, path, query), {
     method,
     signal,
     headers: {
-      Authorization: authorization(token),
+      Authorization: authorization(token, deviceId),
       Accept: 'application/json',
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },

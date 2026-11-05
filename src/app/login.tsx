@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Redirect } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
@@ -9,7 +9,7 @@ import { t } from '@/i18n';
 import { classifyError, describeProblem } from '@/lib/errors';
 import { checkQuickConnect, finishQuickConnect, findServer, startQuickConnect } from '@/lib/jellyfin/auth';
 import { useOnline } from '@/lib/network';
-import { signIn, useSession } from '@/lib/session';
+import { getSession, newDeviceId, signIn } from '@/lib/session';
 import { colors, space, type } from '@/theme';
 
 const POLL_MS = 2000;
@@ -20,15 +20,18 @@ function describeLoginError(error: Error, online: boolean) {
   return problem === 'generic' ? error.message : describeProblem(problem).title;
 }
 
+/** Signs a user in, the first one or another one beside those already saved. */
 export default function Login() {
-  const session = useSession();
   const online = useOnline();
-  const [address, setAddress] = useState('');
+  // Another user joins the server already in use, so its address is filled in.
+  const [knownServer] = useState(() => getSession()?.server);
+  const [address, setAddress] = useState(knownServer ?? '');
+  const [deviceId] = useState(newDeviceId);
 
   const connect = useMutation({
     mutationFn: async (input: string) => {
-      const server = await findServer(input);
-      const { Code, Secret } = await startQuickConnect(server.url);
+      const server = await findServer(input, deviceId);
+      const { Code, Secret } = await startQuickConnect(server.url, deviceId);
       return { server, code: Code, secret: Secret };
     },
   });
@@ -37,17 +40,18 @@ export default function Login() {
   const poll = useQuery({
     queryKey: ['quickConnect', pending?.secret],
     enabled: Boolean(pending),
-    refetchInterval: POLL_MS,
+    // Stops once approved: the sign-in clears the cache, and this query with it, while it still polls.
+    refetchInterval: ({ state }) => (state.data ? false : POLL_MS),
     gcTime: 0,
     queryFn: async () => {
       if (!pending) return false;
-      const { Authenticated } = await checkQuickConnect(pending.server.url, pending.secret);
-      if (Authenticated) await signIn(await finishQuickConnect(pending.server, pending.secret));
-      return Authenticated;
+      const { Authenticated } = await checkQuickConnect(pending.server.url, pending.secret, deviceId);
+      if (!Authenticated) return false;
+      await signIn(await finishQuickConnect(pending.server, pending.secret, deviceId));
+      router.dismissTo('/');
+      return true;
     },
   });
-
-  if (session) return <Redirect href="/" />;
 
   // While offline, React Query holds the connect and the polling until the network returns, so
   // that is said instead of an error.
@@ -81,7 +85,7 @@ export default function Login() {
               onChangeText={setAddress}
               onSubmitEditing={() => connect.mutate(address)}
               placeholder="jellyfin.example.com"
-              autoFocus
+              autoFocus={!knownServer}
               keyboardType="url"
               returnKeyType="go"
             />
@@ -91,6 +95,7 @@ export default function Login() {
                 label={connect.isPending ? t.login.connecting : t.login.continue}
                 icon="arrow-forward"
                 disabled={!address.trim() || connect.isPending}
+                hasTVPreferredFocus={Boolean(knownServer)}
                 onPress={() => connect.mutate(address)}
               />
             </View>
