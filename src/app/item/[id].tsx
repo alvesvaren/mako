@@ -18,7 +18,7 @@ import { usePlayedToggle } from '@/hooks/played';
 import { t } from '@/i18n';
 import { formatClock, formatRating, formatRuntime, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
-import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
+import { backdropUrl, landscapeUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
 import { playbackQueries } from '@/lib/jellyfin/playback';
 import { discardWarm, warmUp } from '@/lib/player';
@@ -391,7 +391,8 @@ function Episodes({ seriesId, season, seerr, currentEpisode, onSelect, onFocus, 
   const episodes = unlisted ? [] : library;
   const { pending, loading } = usePendingEpisodes(seerr, season.IndexNumber, episodes);
   const { data: series } = useQuery(libraryQueries.item(seriesId));
-  const fallbackImage = series && backdropUrl(series, cardSize.landscape);
+  // The series' own landscape art, thumb or backdrop, while TMDB has no still for the episode.
+  const fallbackImage = series && landscapeUrl(series, cardSize.landscape);
   const { isPlayed, toggle } = usePlayedToggle();
   const togglePlayed = (episode: BaseItem) => {
     onTogglePlayed();
