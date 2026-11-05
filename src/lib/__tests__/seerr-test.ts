@@ -15,6 +15,7 @@ import {
   seasonsToRequest,
   seerrQueries,
   statusLabel,
+  stillUrl,
   unlistedSeasons,
   upcomingLabel,
   withdrawable,
@@ -404,6 +405,23 @@ describe('formatAirDay', () => {
     expect(label).toContain('13');
     expect(label).toContain(new Date(2026, 10, 13).toLocaleDateString(localeTag, { weekday: 'short' }));
     expect(label).not.toContain('2026');
+  });
+});
+
+describe('stillUrl', () => {
+  it('takes a TMDB still at card size instead of the original', () => {
+    expect(stillUrl('https://image.tmdb.org/t/p/original//still.jpg')).toBe('https://image.tmdb.org/t/p/w300/still.jpg');
+  });
+
+  it('keeps any other address, such as TVDB\'s for anime', () => {
+    const tvdb = 'https://artworks.thetvdb.com/banners/v4/episode/1/screencap/a.jpg';
+    expect(stillUrl(tvdb)).toBe(tvdb);
+  });
+
+  it('builds the address from a bare TMDB path, and has none for an empty one', () => {
+    expect(stillUrl('/still.jpg')).toBe('https://image.tmdb.org/t/p/w300/still.jpg');
+    expect(stillUrl('')).toBeUndefined();
+    expect(stillUrl(null)).toBeUndefined();
   });
 });
 

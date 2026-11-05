@@ -449,6 +449,16 @@ export function tmdbImage(path: string | null | undefined, width: 'w300' | 'w780
 }
 
 /**
+ * An episode still at card size. Seerr's season episodes carry whole addresses: TMDB's at original size,
+ * or TVDB's where Seerr takes anime from TVDB. A bare path is TMDB's.
+ */
+export function stillUrl(still: string | null | undefined) {
+  if (!still) return undefined;
+  if (!still.startsWith('http')) return tmdbImage(still, 'w300');
+  return still.replace(/^(https:\/\/image\.tmdb\.org\/t\/p)\/original\/+/, '$1/w300/');
+}
+
+/**
  * How an episode the library lacks is coming along: in Sonarr's queue, sent to Sonarr with its season
  * (so it is fetched once out), awaiting approval, or not asked for.
  */

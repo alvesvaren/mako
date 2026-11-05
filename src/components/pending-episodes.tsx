@@ -11,7 +11,7 @@ import {
   pendingEpisodes,
   seasonEntries,
   seerrQueries,
-  tmdbImage,
+  stillUrl,
   type PendingEpisode,
   type PendingState,
 } from '@/lib/seerr';
@@ -95,7 +95,7 @@ export function PendingEpisodeCard({ episode, tmdbId, fallbackImage, onFocus }: 
     <Card
       id={`pending-${episode.seasonNumber}-${episode.episodeNumber}`}
       variant="landscape"
-      imageUri={tmdbImage(episode.stillPath, 'w300') ?? fallbackImage}
+      imageUri={stillUrl(episode.stillPath) ?? fallbackImage}
       title={`${episode.episodeNumber}. ${episode.name ?? t.item.episode(episode.episodeNumber)}`}
       subtitle={subtitleOf(episode)}
       badge={badgeOf[episode.state] ?? (episode.aired ? t.item.missing : undefined)}
