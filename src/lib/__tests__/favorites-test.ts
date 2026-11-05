@@ -9,7 +9,7 @@ jest.mock('expo-secure-store', () => ({
 
 const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
 
-beforeAll(() => signIn({ server: 'https://jf.example.com', serverName: 'Home', token: 'token', userId: 'user1', userName: 'alve' }));
+beforeAll(() => signIn({ server: 'https://jf.example.com', serverName: 'Home', token: 'token', userId: 'user1', userName: 'alve', deviceId: 'device1' }));
 
 beforeEach(() => {
   fetchMock.mockReset();
