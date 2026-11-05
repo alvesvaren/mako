@@ -26,12 +26,21 @@ const SORT_PARAMS: Record<LibrarySort, { sortBy: string; sortOrder: string }> = 
   year: { sortBy: 'ProductionYear,PremiereDate,SortName', sortOrder: 'Descending,Descending,Ascending' },
 };
 
+/**
+ * Libraries of things the app can play and browse. A mixed library has no type. Music, books, photos,
+ * playlists, live TV and collections are left out: their items are nothing the grid or player shows.
+ */
+const VIDEO_LIBRARIES = new Set([undefined, null, 'movies', 'tvshows', 'homevideos', 'musicvideos']);
+
+/** Titles a library grid or search lists: series as one card, and every kind of standalone video. */
+const TITLE_TYPES = 'Movie,Series,Video,MusicVideo';
+
 export const libraryQueries = {
   views: () =>
     queryOptions({
       queryKey: ['views'],
       queryFn: ({ signal }) => api('UserViews', itemList, { query: { userId: userId() }, signal }),
-      select: ({ Items }) => Items.filter(({ CollectionType }) => CollectionType === 'movies' || CollectionType === 'tvshows'),
+      select: ({ Items }) => Items.filter(({ CollectionType }) => VIDEO_LIBRARIES.has(CollectionType)),
     }),
 
   resume: () =>
@@ -66,7 +75,7 @@ export const libraryQueries = {
             userId: userId(),
             filters: 'IsFavorite',
             recursive: true,
-            includeItemTypes: 'Movie,Series',
+            includeItemTypes: TITLE_TYPES,
             sortBy: 'SortName',
             sortOrder: 'Ascending',
             fields: CARD_FIELDS,
@@ -129,7 +138,7 @@ export const libraryQueries = {
             userId: userId(),
             parentId,
             recursive: true,
-            includeItemTypes: 'Movie,Series',
+            includeItemTypes: TITLE_TYPES,
             ...SORT_PARAMS[sort],
             filters: unplayed ? 'IsUnplayed' : undefined,
             startIndex: pageParam * PAGE_SIZE,
@@ -151,7 +160,7 @@ export const libraryQueries = {
             userId: userId(),
             searchTerm: term,
             recursive: true,
-            includeItemTypes: 'Movie,Series,Episode',
+            includeItemTypes: `${TITLE_TYPES},Episode`,
             limit: 30,
             fields: CARD_FIELDS,
           },

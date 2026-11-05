@@ -76,10 +76,11 @@ describe('episodeLabel', () => {
 });
 
 describe('library selectors', () => {
-  it('keeps only movie and series libraries', () => {
+  it('keeps the libraries that hold video, mixed ones included', () => {
     const { select } = libraryQueries.views();
-    const views = [item({ Id: 'm', CollectionType: 'movies' }), item({ Id: 'tv', CollectionType: 'tvshows' }), item({ Id: 'music', CollectionType: 'music' }), item({ Id: 'none' })];
-    expect(select?.({ Items: views }).map(({ Id }) => Id)).toEqual(['m', 'tv']);
+    const types = ['movies', 'tvshows', 'homevideos', 'musicvideos', undefined, 'music', 'books', 'photos', 'playlists', 'livetv', 'boxsets'];
+    const views = types.map((CollectionType) => item({ Id: CollectionType ?? 'mixed', CollectionType }));
+    expect(select?.({ Items: views }).map(({ Id }) => Id)).toEqual(['movies', 'tvshows', 'homevideos', 'musicvideos', 'mixed']);
   });
 
   it('turns segments into seconds and drops ones of unknown type', () => {

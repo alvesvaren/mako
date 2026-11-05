@@ -245,7 +245,7 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
       />
       {position > 0 ? <Button icon="refresh" label={t.item.fromStart} onPress={() => play(item, 0)} onFocus={onFocus} /> : null}
       <PlayedButton item={item} onFocus={onFocus} />
-      {item.Type === 'Movie' ? <FavoriteButton item={item} onFocus={onFocus} /> : null}
+      {item.Type !== 'Episode' ? <FavoriteButton item={item} onFocus={onFocus} /> : null}
     </View>
   );
 }
