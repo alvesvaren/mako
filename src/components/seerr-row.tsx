@@ -90,7 +90,7 @@ export function SeerrResultsRow({ title, results }: { title: string; results: Se
 const MINUTE_MS = 60_000;
 
 /** `25 min`, `3 h` or `4 d`: how long until `eta`, rounded to the unit that fits a card. */
-function formatTimeLeft(eta: Date) {
+export function formatTimeLeft(eta: Date) {
   const minutes = Math.max(1, Math.round((eta.getTime() - Date.now()) / MINUTE_MS));
   if (minutes < 60) return t.home.minutes(minutes);
   const hours = Math.round(minutes / 60);

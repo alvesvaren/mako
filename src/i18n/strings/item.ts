@@ -21,6 +21,17 @@ export const item = defineStrings({
     noEpisodesTitle: 'No episodes in this season',
     addFavorite: 'Add to favorites',
     removeFavorite: 'Remove from favorites',
+    /** `day` is from `formatAirDay`, such as "tomorrow" or "Fri 14 Nov"; `episode` is a label such as "S2:E5". */
+    nextAiring: (day: string, episode: string) => `New episode ${day} · ${episode}`,
+    /** An episode with no title yet. */
+    episode: (number: number) => `Episode ${number}`,
+    /** `day` is from `formatAirDay`, such as "tomorrow" or "Fri 14 Nov". */
+    airs: (day: string) => `Out ${day}`,
+    /** `date` is a short date such as "3 Nov". */
+    aired: (date: string) => `Out since ${date}`,
+    noAirDate: 'No date yet',
+    willDownload: 'Will download',
+    missing: 'Missing',
   },
   sv: {
     play: 'Spela',
@@ -39,5 +50,12 @@ export const item = defineStrings({
     noEpisodesTitle: 'Inga avsnitt i den här säsongen',
     addFavorite: 'Lägg till i favoriter',
     removeFavorite: 'Ta bort från favoriter',
+    nextAiring: (day: string, episode: string) => `Nytt avsnitt ${day} · ${episode}`,
+    episode: (number: number) => `Avsnitt ${number}`,
+    airs: (day: string) => `Släpps ${day}`,
+    aired: (date: string) => `Släpptes ${date}`,
+    noAirDate: 'Inget datum än',
+    willDownload: 'Kommer hämtas',
+    missing: 'Saknas',
   },
 });

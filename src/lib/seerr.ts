@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { localeTag, t } from '@/i18n';
 
-import { api, buildUrl, HttpError } from './jellyfin/api';
+import { api, buildUrl, episodeLabel, HttpError } from './jellyfin/api';
 import { requireSession } from './session';
 import { fetchStreamyfinSettings } from './streamyfin';
 
@@ -16,7 +16,13 @@ const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 /** Seerr's MediaStatus enum (server/constants/media.ts), used for titles and for their seasons. */
 export const MediaStatus = { Unknown: 1, Pending: 2, Processing: 3, PartiallyAvailable: 4, Available: 5, Blocklisted: 6, Deleted: 7 } as const;
 
-const download = z.object({ size: z.number(), sizeLeft: z.number(), estimatedCompletionTime: z.string().nullish() });
+const download = z.object({
+  size: z.number(),
+  sizeLeft: z.number(),
+  estimatedCompletionTime: z.string().nullish(),
+  /** Series only: the episode this item of Sonarr's queue is for. */
+  episode: z.object({ seasonNumber: z.number(), episodeNumber: z.number() }).nullish(),
+});
 
 export type Download = z.infer<typeof download>;
 
@@ -173,7 +179,22 @@ export async function setSeerrOverride(url: string) {
 
 export const getSeerrOverride = () => SecureStore.getItemAsync(OVERRIDE_KEY);
 
-const episodeRef = z.object({ airDate: z.string().nullish(), seasonNumber: z.number(), episodeNumber: z.number() });
+const episodeRef = z.object({
+  airDate: z.string().nullish(),
+  seasonNumber: z.number(),
+  episodeNumber: z.number(),
+  name: z.string().nullish(),
+});
+
+export type EpisodeRef = z.infer<typeof episodeRef>;
+
+/** One season as TMDB lists it, every announced episode included (Seerr's `tv/:id/season/:n`). */
+const seasonDetails = z.object({
+  seasonNumber: z.number(),
+  episodes: z.array(episodeRef.extend({ stillPath: z.string().nullish() })),
+});
+
+export type SeasonDetails = z.infer<typeof seasonDetails>;
 
 /** A season as TMDB describes it, in a series' details. */
 const tmdbSeason = z.object({
@@ -240,6 +261,14 @@ export const seerrQueries = {
       queryFn: ({ signal }) => seerr(base ?? '', `${mediaType}/${id}`, details, { signal }),
     }),
 
+  /** Every episode of one season of a series, by TMDB id. */
+  season: (base: string | undefined, tmdbId: number, seasonNumber: number) =>
+    queryOptions({
+      queryKey: ['seerr', 'season', base, tmdbId, seasonNumber],
+      enabled: Boolean(base && tmdbId),
+      queryFn: ({ signal }) => seerr(base ?? '', `tv/${tmdbId}/season/${seasonNumber}`, seasonDetails, { signal }),
+    }),
+
   /** Polled while anything downloads, so progress stays current. */
   requested: (base: string | undefined) =>
     queryOptions({
@@ -265,8 +294,47 @@ const notPast = (date: string) => new Date(`${date.slice(0, 10)}T23:59:59`).getT
 export function formatDay(date: string) {
   const parsed = new Date(`${date.slice(0, 10)}T12:00:00`);
   const sameYear = parsed.getFullYear() === new Date().getFullYear();
-  return parsed.toLocaleDateString(localeTag,{ day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+  return parsed.toLocaleDateString(localeTag, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Whole days from today to a TMDB date, in local time: 0 today, 1 tomorrow, negative when past. */
+export function daysUntil(date: string) {
+  const day = new Date(`${date.slice(0, 10)}T12:00:00`);
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  return Math.round((day.getTime() - today.getTime()) / DAY_MS);
+}
+
+/** `today`, `tomorrow`, or the weekday and date such as `Fri 14 Nov`: weekly series air on a set day. */
+export function formatAirDay(date: string) {
+  const days = daysUntil(date);
+  if (days === 0) return t.request.today;
+  if (days === 1) return t.request.tomorrow;
+  const weekday = new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString(localeTag, { weekday: 'short' });
+  return `${weekday} ${formatDay(date)}`;
+}
+
+/** TMDB's stand-in until an episode has a title, such as "Episode 5" or "Avsnitt 5". */
+const placeholderName = /^[^\d\s]+ \d+$/;
+
+const realName = (name: string | null | undefined) => (name && !placeholderName.test(name.trim()) ? name : undefined);
+
+/**
+ * The next episode of a series in TMDB's schedule, while its air date is today or later, without a
+ * stand-in name. Seerr passes on only this one episode of TMDB's schedule.
+ */
+export function nextEpisode({ nextEpisodeToAir: next }: Pick<SeerrDetails, 'nextEpisodeToAir'>) {
+  if (!next?.airDate || !notPast(next.airDate)) return undefined;
+  return { ...next, airDate: next.airDate, name: realName(next.name) };
+}
+
+export type NextEpisode = NonNullable<ReturnType<typeof nextEpisode>>;
+
+/** `S2:E5`, like the library's own episode labels, from TMDB's numbering. */
+export const tmdbEpisodeLabel = ({ seasonNumber, episodeNumber }: Pick<EpisodeRef, 'seasonNumber' | 'episodeNumber'>) =>
+  episodeLabel({ ParentIndexNumber: seasonNumber, IndexNumber: episodeNumber }) ?? '';
 
 /** When a requested title can be expected: the next episode's or the premiere's date, while not yet past. */
 export function upcomingLabel({ nextEpisodeToAir: next, releaseDate, firstAirDate }: Pick<SeerrDetails, 'releaseDate' | 'firstAirDate' | 'nextEpisodeToAir'>) {
@@ -381,4 +449,66 @@ export function seasonsToRequest(entries: SeasonEntry[], picked: ReadonlySet<num
 
 export function tmdbImage(path: string | null | undefined, width: 'w300' | 'w780' | 'w1280') {
   return path ? `${TMDB_IMAGE}/${width}${path}` : undefined;
+}
+
+/**
+ * How an episode the library lacks is coming along: in Sonarr's queue, sent to Sonarr with its season
+ * (so it is fetched once out), awaiting approval, or not asked for.
+ */
+export type PendingState = 'downloading' | 'tracked' | 'requested' | 'untracked';
+
+export type PendingEpisode = {
+  seasonNumber: number;
+  episodeNumber: number;
+  name?: string;
+  airDate?: string;
+  stillPath?: string | null;
+  /** Out already; false for an episode airing today or without a date. */
+  aired: boolean;
+  state: PendingState;
+  download?: NonNullable<ReturnType<typeof downloadProgress>>;
+};
+
+/**
+ * Seasons whose episodes Sonarr has, or will have once they air. Seerr has no word on single episodes
+ * Sonarr leaves unmonitored, so every episode of such a season counts.
+ */
+const trackedStates = new Set<SeasonState>(['available', 'partial', 'processing']);
+
+/**
+ * The episodes of a season TMDB lists and the library lacks, each with how it is coming along.
+ * `owned` is the episode numbers the library has; `state` is the season's own, from `seasonState`.
+ */
+export function pendingEpisodes(season: SeasonDetails, owned: ReadonlySet<number>, state: SeasonState, downloads: Download[]): PendingEpisode[] {
+  return season.episodes
+    .filter(({ episodeNumber }) => episodeNumber > 0 && !owned.has(episodeNumber))
+    .map(({ seasonNumber, episodeNumber, name, airDate, stillPath }) => {
+      const download = downloadProgress(
+        downloads.filter(({ episode }) => episode?.seasonNumber === seasonNumber && episode.episodeNumber === episodeNumber),
+      );
+      return {
+        seasonNumber,
+        episodeNumber,
+        name: realName(name),
+        airDate: airDate || undefined,
+        stillPath,
+        aired: Boolean(airDate && !notPast(airDate)),
+        state: download ? 'downloading' : trackedStates.has(state) ? 'tracked' : state === 'requested' ? 'requested' : 'untracked',
+        download,
+      };
+    });
+}
+
+/**
+ * Seasons TMDB lists that the library has none of yet, worth a tab of their own: ones on their way or
+ * requested, ones still to premiere, and the one the next episode belongs to. Missing seasons long out
+ * are left to the request screen.
+ */
+export function unlistedSeasons(entries: SeasonEntry[], listed: ReadonlySet<number>, nextSeason?: number) {
+  return entries.filter(
+    ({ seasonNumber, state, airDate }) =>
+      seasonNumber > 0 &&
+      !listed.has(seasonNumber) &&
+      (trackedStates.has(state) || state === 'requested' || seasonNumber === nextSeason || Boolean(airDate && notPast(airDate))),
+  );
 }

@@ -8,6 +8,8 @@ Minimal, fast Jellyfin client for Android TV. Expo SDK 58 + react-native-tvos 0.
 - Titles requested in Seerr but not yet in the library (awaiting approval, downloading, or unreleased) show up as *Snart tillgängligt* at the bottom of the home screen, with the premiere or next episode's air date when TMDB has one.
 - The device profile (`src/lib/jellyfin/device-profile.ts`) is built from what the device reports through a local native module (`modules/mako-codecs`), which asks the same Media3 that plays the video: hardware video decoders with their max size, level, frame rate and 10-bit support, Dolby Vision profiles, audio decoders, bitstream passthrough on the current audio route (HDMI sinks, TV speakers, Fire TV/Xiaomi surround settings) and the display's HDR formats. Jellyfin then transcodes, tone-maps or strips Dolby Vision only where the device really can't cope. Without the module it falls back to a MediaTek-tuned profile. Settings shows what was detected.
 - The bitrate limit is *Auto* by default: the connection to the server is measured once per app start with Jellyfin's bitrate test, and streams use 70 % of it (at most 120 Mbit/s). Settings offers fixed limits instead.
+- When Seerr is connected, a series page shows when its next episode airs. Dates come from TMDB via Seerr's `nextEpisodeToAir`, so only one episode ahead.
+- A series' episode list also shows, faded, every episode TMDB lists that the library lacks (Seerr's `tv/:id/season/:n`): its air date, *Kommer hämtas* when its season is in Sonarr, its download progress from Sonarr's queue, or *Saknas*. Seasons still to come or on their way get their own tabs.
 
 ## Develop
 

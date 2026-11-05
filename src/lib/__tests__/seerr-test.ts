@@ -1,14 +1,21 @@
+import { localeTag, t } from '@/i18n';
 import { HttpError } from '@/lib/jellyfin/api';
 import {
+  daysUntil,
   downloadProgress,
+  formatAirDay,
   MediaStatus,
   missingSeasons,
+  nextEpisode,
+  pendingEpisodes,
   requestableSeasons,
   seasonEntries,
   seasonState,
   seasonsToRequest,
   seerrQueries,
   statusLabel,
+  tmdbEpisodeLabel,
+  unlistedSeasons,
   upcomingLabel,
   withdrawable,
   type MediaInfo,
@@ -263,6 +270,130 @@ describe('upcomingLabel', () => {
   });
 });
 
+describe('nextEpisode', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => jest.useRealTimers());
+
+  const episode = (airDate: string | null, name?: string | null) => ({ nextEpisodeToAir: { seasonNumber: 2, episodeNumber: 5, airDate, name } });
+
+  it('gives the next episode while it airs today or later', () => {
+    expect(nextEpisode(episode('2026-11-14', 'The Rains'))).toEqual({ seasonNumber: 2, episodeNumber: 5, airDate: '2026-11-14', name: 'The Rains' });
+    expect(nextEpisode(episode('2026-11-04'))?.airDate).toBe('2026-11-04');
+  });
+
+  it('gives nothing once the date has passed, without a date, or without a next episode', () => {
+    expect(nextEpisode(episode('2026-11-03'))).toBeUndefined();
+    expect(nextEpisode(episode(null))).toBeUndefined();
+    expect(nextEpisode({ nextEpisodeToAir: null })).toBeUndefined();
+    expect(nextEpisode({})).toBeUndefined();
+  });
+
+  it('drops TMDB’s stand-in names, keeping real ones with numbers', () => {
+    expect(nextEpisode(episode('2026-11-14', 'Episode 5'))?.name).toBeUndefined();
+    expect(nextEpisode(episode('2026-11-14', 'Avsnitt 5'))?.name).toBeUndefined();
+    expect(nextEpisode(episode('2026-11-14', 'Day 1, Part 2'))?.name).toBe('Day 1, Part 2');
+    expect(nextEpisode(episode('2026-11-14', '1984'))?.name).toBe('1984');
+  });
+
+  it('labels it like the library’s episodes', () => {
+    expect(tmdbEpisodeLabel({ seasonNumber: 2, episodeNumber: 5 })).toBe('S2:E5');
+  });
+});
+
+describe('pendingEpisodes', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => jest.useRealTimers());
+
+  const season = {
+    seasonNumber: 3,
+    episodes: [
+      { seasonNumber: 3, episodeNumber: 1, airDate: '2026-10-14', name: 'Owned' },
+      { seasonNumber: 3, episodeNumber: 2, airDate: '2026-10-21', name: 'Grabbing' },
+      { seasonNumber: 3, episodeNumber: 3, airDate: '2026-10-28', name: 'Not found yet' },
+      { seasonNumber: 3, episodeNumber: 4, airDate: '2026-11-04', name: 'Episode 4' },
+      { seasonNumber: 3, episodeNumber: 5, airDate: '2026-11-11', name: 'Finale', stillPath: '/still.jpg' },
+      { seasonNumber: 3, episodeNumber: 6, airDate: null, name: null },
+    ],
+  };
+  const downloads = [
+    { size: 1000, sizeLeft: 250, episode: { seasonNumber: 3, episodeNumber: 2 } },
+    // Same episode number in another season: not this one.
+    { size: 1000, sizeLeft: 1000, episode: { seasonNumber: 2, episodeNumber: 3 } },
+  ];
+
+  it('lists what the library lacks, with air dates and the download in progress', () => {
+    const pending = pendingEpisodes(season, new Set([1]), 'partial', downloads);
+    expect(pending.map(({ episodeNumber, state, aired }) => [episodeNumber, state, aired])).toEqual([
+      [2, 'downloading', true],
+      [3, 'tracked', true],
+      // Airing today counts as still to come.
+      [4, 'tracked', false],
+      [5, 'tracked', false],
+      [6, 'tracked', false],
+    ]);
+    expect(pending[0].download?.percent).toBe(75);
+    expect(pending[2].name).toBeUndefined();
+    expect(pending[3]).toMatchObject({ name: 'Finale', stillPath: '/still.jpg', airDate: '2026-11-11' });
+    expect(pending[4].airDate).toBeUndefined();
+  });
+
+  it('follows the season: tracked once in Sonarr, requested while awaiting approval, else untracked', () => {
+    const states = (state: Parameters<typeof pendingEpisodes>[2]) => pendingEpisodes(season, new Set([1, 2]), state, []).map((episode) => episode.state);
+    expect(new Set(states('available'))).toEqual(new Set(['tracked']));
+    expect(new Set(states('processing'))).toEqual(new Set(['tracked']));
+    expect(new Set(states('requested'))).toEqual(new Set(['requested']));
+    expect(new Set(states('missing'))).toEqual(new Set(['untracked']));
+    expect(new Set(states('blocked'))).toEqual(new Set(['untracked']));
+  });
+
+  it('lists nothing when the library has every episode', () => {
+    expect(pendingEpisodes(season, new Set([1, 2, 3, 4, 5, 6]), 'available', downloads)).toEqual([]);
+  });
+});
+
+describe('unlistedSeasons', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => jest.useRealTimers());
+
+  const entry = (seasonNumber: number, state: SeasonEntry['state'], airDate: string | null = '2020-01-01'): SeasonEntry => ({ seasonNumber, state, airDate });
+  const numbers = (entries: SeasonEntry[]) => entries.map(({ seasonNumber }) => seasonNumber);
+
+  it('adds seasons on their way, requested, still to premiere, or now airing', () => {
+    const entries = [entry(0, 'processing'), entry(1, 'available'), entry(2, 'missing'), entry(3, 'processing'), entry(4, 'requested'), entry(5, 'missing', '2027-01-10'), entry(6, 'missing', '2026-10-01')];
+    expect(numbers(unlistedSeasons(entries, new Set([1]), 6))).toEqual([3, 4, 5, 6]);
+  });
+
+  it('leaves out seasons long out that no one asked for, and announced ones without a date', () => {
+    expect(numbers(unlistedSeasons([entry(2, 'missing'), entry(3, 'missing', null), entry(4, 'blocked')], new Set([1])))).toEqual([]);
+  });
+});
+
+describe('formatAirDay', () => {
+  // Late in the evening, so a UTC-based count would already be on the next day in some zones.
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 23, 30) }));
+  afterEach(() => jest.useRealTimers());
+
+  it('counts whole local days', () => {
+    expect(daysUntil('2026-11-04')).toBe(0);
+    expect(daysUntil('2026-11-05T00:00:00.000Z')).toBe(1);
+    expect(daysUntil('2026-11-03')).toBe(-1);
+    // Across the change from summer time, a day short of 24 hours.
+    expect(daysUntil('2027-03-29')).toBe(145);
+  });
+
+  it('says today and tomorrow in words', () => {
+    expect(formatAirDay('2026-11-04')).toBe(t.request.today);
+    expect(formatAirDay('2026-11-05')).toBe(t.request.tomorrow);
+  });
+
+  it('gives later days with their weekday', () => {
+    const label = formatAirDay('2026-11-13');
+    expect(label).toContain('13');
+    expect(label).toContain(new Date(2026, 10, 13).toLocaleDateString(localeTag, { weekday: 'short' }));
+    expect(label).not.toContain('2026');
+  });
+});
+
 describe('downloadProgress', () => {
   it('is undefined with nothing downloading or no sizes yet', () => {
     expect(downloadProgress([])).toBeUndefined();
@@ -394,6 +525,28 @@ describe('Seerr responses', () => {
       [3, 'missing'],
     ]);
     expect(seasonsToRequest(seasonEntries(details), new Set())).toEqual([2]);
+  });
+
+  it('reads every episode of a season', async () => {
+    respond({
+      id: 3624,
+      name: 'Season 3',
+      overview: '',
+      airDate: '2026-10-14',
+      seasonNumber: 3,
+      posterPath: null,
+      externalIds: { tvdbId: 1 },
+      episodes: [
+        { id: 1, episodeNumber: 1, seasonNumber: 3, name: 'One', airDate: '2026-10-14', stillPath: '/one.jpg', overview: '', showId: 1399, voteAverage: 0, voteCount: 0, productionCode: '' },
+        { id: 2, episodeNumber: 2, seasonNumber: 3, name: 'Episode 2', airDate: null, stillPath: null, overview: '', showId: 1399, voteAverage: 0, voteCount: 0, productionCode: '' },
+      ],
+    });
+    const season = await run<Parameters<typeof pendingEpisodes>[0]>(seerrQueries.season(BASE, 1399, 3));
+    expect(fetchMock.mock.calls[0][0]).toBe('https://seerr.example.com/api/v1/tv/1399/season/3');
+    expect(season.episodes.map(({ episodeNumber, airDate }) => [episodeNumber, airDate])).toEqual([
+      [1, '2026-10-14'],
+      [2, null],
+    ]);
   });
 
   it('reads a series Seerr has never seen, with nulls where TMDB has nothing', async () => {

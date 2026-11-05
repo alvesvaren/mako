@@ -8,9 +8,11 @@ import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-nati
 
 import { Button } from '@/components/button';
 import { LoadingState } from '@/components/loading-state';
+import { MediaCard } from '@/components/media-card';
+import { PendingEpisodeCard, usePendingEpisodes, useSeriesSeerr, type SeriesSeerr } from '@/components/pending-episodes';
 import { PlayedButton } from '@/components/played-button';
 import { RequestSeasonsButton } from '@/components/request-seasons-button';
-import { Row } from '@/components/row';
+import { CardRow } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { usePlayedToggle } from '@/hooks/played';
 import { t } from '@/i18n';
@@ -20,6 +22,7 @@ import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
 import { playbackQueries } from '@/lib/jellyfin/playback';
 import { discardWarm, warmUp } from '@/lib/player';
+import { formatAirDay, nextEpisode, seerrQueries, tmdbEpisodeLabel, unlistedSeasons, type PendingEpisode } from '@/lib/seerr';
 import { getSession } from '@/lib/session';
 import { cardSize, colors, motion, space, type } from '@/theme';
 
@@ -110,6 +113,25 @@ function Meta({ item }: { item: BaseItem }) {
 }
 
 /**
+ * When the series' next episode airs, from TMDB through Seerr. Nothing without Seerr, while it loads or
+ * fails, or when TMDB has no date ahead: a library page should not show Seerr's problems.
+ */
+function NextAiring({ tmdbId }: { tmdbId: string | null | undefined }) {
+  const id = Number(tmdbId);
+  const { data: connection } = useQuery(seerrQueries.connection());
+  const { data: details } = useQuery({ ...seerrQueries.details(connection?.base, 'tv', id), enabled: Boolean(connection && id) });
+  const episode = details && nextEpisode(details);
+  if (!episode) return null;
+  return (
+    <View style={styles.meta}>
+      <Ionicons name="calendar-outline" size={12} color={colors.accent} />
+      <Text style={type.meta}>{t.item.nextAiring(formatAirDay(episode.airDate), tmdbEpisodeLabel(episode))}</Text>
+      {episode.name ? <Text style={type.meta} numberOfLines={1}>{`· ${episode.name}`}</Text> : null}
+    </View>
+  );
+}
+
+/**
  * Backdrop and scrims, flattened into one GPU texture. Otherwise every frame of a scroll on top of
  * it redraws a full-screen image and two full-screen gradients, more than the TV's GPU keeps up with.
  */
@@ -186,6 +208,7 @@ function ItemDetails({ item, onPick }: ItemDetailsProps) {
             <Text style={type.hero}>{item.Name ?? t.item.untitled}</Text>
           )}
           <Meta item={item} />
+          {item.Type === 'Series' && item.Status !== 'Ended' ? <NextAiring tmdbId={item.ProviderIds?.Tmdb} /> : null}
           <Text style={[type.body, styles.overview, !item.Overview && styles.noOverview]} numberOfLines={4}>
             {item.Overview ? plainText(item.Overview) : t.item.noOverview}
           </Text>
@@ -282,35 +305,61 @@ type SeasonsProps = {
   onFocus: () => void;
 };
 
+/** Tabs for seasons the library has none of yet carry this prefix and the season number. */
+const UNLISTED = 'tmdb-season:';
+
 function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) {
-  const { data: seasons, error, isPaused, refetch } = useQuery(libraryQueries.seasons(seriesId));
+  const { data: library, error, isPaused, refetch } = useQuery(libraryQueries.seasons(seriesId));
+  const seerr = useSeriesSeerr(seriesId);
+  const listed = new Set(library?.flatMap(({ IndexNumber }) => IndexNumber ?? []));
+  // Seasons still to come or on their way, after the library's own. Shaped like the library's, so the tabs treat them alike.
+  const unlisted: BaseItem[] = seerr
+    ? unlistedSeasons(seerr.entries, listed, seerr.nextSeason).map(({ seasonNumber, name }) => ({
+        Id: `${UNLISTED}${seasonNumber}`,
+        Type: 'Season',
+        IndexNumber: seasonNumber,
+        Name: name,
+      }))
+    : [];
+  const seasons = library && [...library, ...unlisted];
   const [chosen, setChosen] = useState<string>();
   // By number: an episode's SeasonId does not always match the ids Shows/Seasons returns.
   const episodeSeason = currentEpisode && seasons?.find(({ IndexNumber }) => IndexNumber === (currentEpisode.ParentIndexNumber ?? 1));
-  const seasonId = chosen ?? episodeSeason?.Id ?? seasons?.find(({ UserData }) => !UserData?.Played)?.Id ?? seasons?.[0]?.Id;
+  // Caught up on everything in the library: the season now airing, with its episodes still to come.
+  const airing = seerr?.nextSeason != null ? seasons?.find(({ IndexNumber }) => IndexNumber === seerr.nextSeason) : undefined;
+  const season =
+    seasons?.find(({ Id }) => Id === chosen) ?? episodeSeason ?? library?.find(({ UserData }) => !UserData?.Played) ?? airing ?? seasons?.[0];
 
   return (
     // Scrolls only as far as needed to show the whole block, so the details above stay in view.
     <View style={styles.seasons} scrollSnapAlign="end">
-      {seasons && seasonId ? (
+      {seasons && season ? (
         <>
           {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
           <TVFocusGuideView trapFocusLeft trapFocusRight>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.seasonTabs}>
-            {seasons.map((season) => (
-              <Button key={season.Id} label={seasonName(season)} selected={season.Id === seasonId} onPress={() => setChosen(season.Id)} onFocus={onFocus} />
+            {seasons.map((tab) => (
+              <Button
+                key={tab.Id}
+                icon={tab.Id.startsWith(UNLISTED) ? 'time-outline' : undefined}
+                label={seasonName(tab)}
+                selected={tab.Id === season.Id}
+                onPress={() => setChosen(tab.Id)}
+                onFocus={onFocus}
+              />
             ))}
           </ScrollView>
           </TVFocusGuideView>
           <Episodes
-            key={seasonId}
+            key={season.Id}
             seriesId={seriesId}
-            seasonId={seasonId}
+            season={season}
+            seerr={seerr}
             currentEpisode={currentEpisode}
             onSelect={onSelect}
             onFocus={onFocus}
             // Keeps this season open once its last unwatched episode is marked, instead of moving on to the next.
-            onTogglePlayed={() => setChosen(seasonId)}
+            onTogglePlayed={() => setChosen(season.Id)}
           />
         </>
       ) : seasons ? (
@@ -325,37 +374,68 @@ function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) 
 }
 
 type EpisodesProps = SeasonsProps & {
-  seasonId: string;
+  season: BaseItem;
+  seerr: SeriesSeerr | undefined;
   /** Holding OK on an episode toggled it between watched and unwatched. */
   onTogglePlayed: () => void;
 };
 
-function Episodes({ seriesId, seasonId, currentEpisode, onSelect, onFocus, onTogglePlayed }: EpisodesProps) {
-  const { data: episodes, error, isPaused, refetch } = useQuery(libraryQueries.episodes(seriesId, seasonId));
+/** A library episode or one still to come, in one list ordered by episode number. */
+type Slot = { key: string; number: number; episode: BaseItem; pending?: never } | { key: string; number: number; pending: PendingEpisode; episode?: never };
+
+/** The season's episodes, with the ones TMDB lists but the library lacks in their place among them. */
+function Episodes({ seriesId, season, seerr, currentEpisode, onSelect, onFocus, onTogglePlayed }: EpisodesProps) {
+  const unlisted = season.Id.startsWith(UNLISTED);
+  const { data: library, error, isPaused, refetch } = useQuery({ ...libraryQueries.episodes(seriesId, season.Id), enabled: !unlisted });
+  const episodes = unlisted ? [] : library;
+  const { pending, loading } = usePendingEpisodes(seerr, season.IndexNumber, episodes);
+  const { data: series } = useQuery(libraryQueries.item(seriesId));
+  const fallbackImage = series && backdropUrl(series, cardSize.landscape);
   const { isPlayed, toggle } = usePlayedToggle();
-  const currentIndex = episodes?.findIndex(({ Id }) => Id === currentEpisode?.Id) ?? -1;
   const togglePlayed = (episode: BaseItem) => {
     onTogglePlayed();
     toggle(episode);
   };
 
-  if (episodes?.length) {
-    const shown = episodes.map((episode) => ({ ...episode, UserData: { ...episode.UserData, Played: isPlayed(episode) } }));
+  const slots: Slot[] = [
+    // Episodes without a number keep their place at the end; `|| 0` keeps Infinity against Infinity stable.
+    ...(episodes ?? []).map((episode) => ({
+      key: episode.Id,
+      number: episode.IndexNumber ?? Infinity,
+      episode: { ...episode, UserData: { ...episode.UserData, Played: isPlayed(episode) } },
+    })),
+    ...pending.map((episode) => ({ key: `pending-${episode.episodeNumber}`, number: episode.episodeNumber, pending: episode })),
+  ].sort((a, b) => a.number - b.number || 0);
+  const currentIndex = slots.findIndex(({ episode }) => episode && episode.Id === currentEpisode?.Id);
+
+  if (slots.length) {
     return (
-      <Row
+      <CardRow
         title={t.item.episodes}
-        items={shown}
+        data={slots}
         variant="landscape"
-        onSelect={onSelect}
-        onLongPress={togglePlayed}
-        onFocus={onFocus}
+        keyOf={({ key }) => key}
         initialIndex={currentIndex >= 0 ? currentIndex : undefined}
-        selectedId={currentEpisode?.Id}
-        withinSeries
+        renderCard={({ episode, pending: upcoming }) =>
+          episode ? (
+            <MediaCard
+              item={episode}
+              variant="landscape"
+              onPress={() => onSelect(episode)}
+              onLongPress={() => togglePlayed(episode)}
+              onFocus={onFocus}
+              snapOffset={space.gutter}
+              selected={episode.Id === currentEpisode?.Id}
+              withinSeries
+            />
+          ) : (
+            <PendingEpisodeCard episode={upcoming} tmdbId={seerr?.tmdbId ?? 0} fallbackImage={fallbackImage} onFocus={onFocus} />
+          )
+        }
       />
     );
   }
-  if (episodes) return <EmptyState icon="film-outline" title={t.item.noEpisodesTitle} />;
+  if (episodes && !loading) return <EmptyState icon="film-outline" title={t.item.noEpisodesTitle} />;
   // Inline and without focus: focus stays on the season tab, and the retry is one press down.
   if (error || isPaused) return <ErrorState error={error} onRetry={refetch} server={getSession()?.server} fill={false} />;
   return <LoadingState style={styles.episodesLoading} />;
