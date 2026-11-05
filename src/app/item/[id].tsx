@@ -22,7 +22,7 @@ import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
 import { playbackQueries } from '@/lib/jellyfin/playback';
 import { discardWarm, warmUp } from '@/lib/player';
-import { formatAirDay, nextEpisode, seerrQueries, tmdbEpisodeLabel, unlistedSeasons, type PendingEpisode } from '@/lib/seerr';
+import { formatAirDay, nextEpisode, sameSeasons, seasonEntries, seerrQueries, tmdbEpisodeLabel, unlistedSeasons, type PendingEpisode } from '@/lib/seerr';
 import { getSession } from '@/lib/session';
 import { cardSize, colors, motion, space, type } from '@/theme';
 
@@ -116,16 +116,19 @@ function Meta({ item }: { item: BaseItem }) {
  * When the series' next episode airs, from TMDB through Seerr. Nothing without Seerr, while it loads or
  * fails, or when TMDB has no date ahead: a library page should not show Seerr's problems.
  */
-function NextAiring({ tmdbId }: { tmdbId: string | null | undefined }) {
-  const id = Number(tmdbId);
+function NextAiring({ series }: { series: BaseItem }) {
+  const id = Number(series.ProviderIds?.Tmdb);
   const { data: connection } = useQuery(seerrQueries.connection());
   const { data: details } = useQuery({ ...seerrQueries.details(connection?.base, 'tv', id), enabled: Boolean(connection && id) });
+  const { data: seasons } = useQuery(libraryQueries.seasons(series.Id));
   const episode = details && nextEpisode(details);
   if (!episode) return null;
+  // TMDB's numbering only where its seasons match the library's: "S1:E54" would not name episode 6 of season 3.
+  const numbered = seasons && sameSeasons(seasonEntries(details), seasons.flatMap(({ IndexNumber }) => IndexNumber ?? []));
   return (
     <View style={styles.meta}>
       <Ionicons name="calendar-outline" size={12} color={colors.accent} />
-      <Text style={type.meta}>{t.item.nextAiring(formatAirDay(episode.airDate), tmdbEpisodeLabel(episode))}</Text>
+      <Text style={type.meta}>{t.item.nextAiring(formatAirDay(episode.airDate), numbered ? tmdbEpisodeLabel(episode) : undefined)}</Text>
       {episode.name ? <Text style={type.meta} numberOfLines={1}>{`· ${episode.name}`}</Text> : null}
     </View>
   );
@@ -208,7 +211,7 @@ function ItemDetails({ item, onPick }: ItemDetailsProps) {
             <Text style={type.hero}>{item.Name ?? t.item.untitled}</Text>
           )}
           <Meta item={item} />
-          {item.Type === 'Series' && item.Status !== 'Ended' ? <NextAiring tmdbId={item.ProviderIds?.Tmdb} /> : null}
+          {item.Type === 'Series' && item.Status !== 'Ended' ? <NextAiring series={item} /> : null}
           <Text style={[type.body, styles.overview, !item.Overview && styles.noOverview]} numberOfLines={4}>
             {item.Overview ? plainText(item.Overview) : t.item.noOverview}
           </Text>
@@ -310,8 +313,10 @@ const UNLISTED = 'tmdb-season:';
 
 function Seasons({ seriesId, currentEpisode, onSelect, onFocus }: SeasonsProps) {
   const { data: library, error, isPaused, refetch } = useQuery(libraryQueries.seasons(seriesId));
-  const seerr = useSeriesSeerr(seriesId);
   const listed = new Set(library?.flatMap(({ IndexNumber }) => IndexNumber ?? []));
+  const seriesSeerr = useSeriesSeerr(seriesId);
+  // Only where TMDB splits the series into the same seasons as the library; otherwise nothing lines up.
+  const seerr = seriesSeerr && sameSeasons(seriesSeerr.entries, [...listed]) ? seriesSeerr : undefined;
   // Seasons still to come or on their way, after the library's own. Shaped like the library's, so the tabs treat them alike.
   const unlisted: BaseItem[] = seerr
     ? unlistedSeasons(seerr.entries, listed, seerr.nextSeason).map(({ seasonNumber, name }) => ({

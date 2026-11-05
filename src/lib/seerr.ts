@@ -480,6 +480,9 @@ const trackedStates = new Set<SeasonState>(['available', 'partial', 'processing'
  * `owned` is the episode numbers the library has; `state` is the season's own, from `seasonState`.
  */
 export function pendingEpisodes(season: SeasonDetails, owned: ReadonlySet<number>, state: SeasonState, downloads: Download[]): PendingEpisode[] {
+  // The library numbers past TMDB's last episode: the two split the series differently, so nothing matches.
+  const last = Math.max(0, ...season.episodes.map(({ episodeNumber }) => episodeNumber));
+  if ([...owned].some((number) => number > last)) return [];
   return season.episodes
     .filter(({ episodeNumber }) => episodeNumber > 0 && !owned.has(episodeNumber))
     .map(({ seasonNumber, episodeNumber, name, airDate, stillPath }) => {
@@ -497,6 +500,15 @@ export function pendingEpisodes(season: SeasonDetails, owned: ReadonlySet<number
         download,
       };
     });
+}
+
+/**
+ * Whether TMDB lists every season the library has. Not so for much anime, which TMDB keeps in one long
+ * season where the library has TVDB's seasons: then neither its episodes nor its seasons line up.
+ */
+export function sameSeasons(entries: SeasonEntry[], librarySeasons: number[]) {
+  const listed = new Set(entries.map(({ seasonNumber }) => seasonNumber));
+  return librarySeasons.every((number) => number <= 0 || listed.has(number));
 }
 
 /**

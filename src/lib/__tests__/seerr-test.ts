@@ -9,6 +9,7 @@ import {
   nextEpisode,
   pendingEpisodes,
   requestableSeasons,
+  sameSeasons,
   seasonEntries,
   seasonState,
   seasonsToRequest,
@@ -348,6 +349,23 @@ describe('pendingEpisodes', () => {
 
   it('lists nothing when the library has every episode', () => {
     expect(pendingEpisodes(season, new Set([1, 2, 3, 4, 5, 6]), 'available', downloads)).toEqual([]);
+  });
+
+  it('lists nothing when the library numbers past the end of TMDB\'s season, as when they split it differently', () => {
+    expect(pendingEpisodes(season, new Set([1, 2, 7]), 'partial', downloads)).toEqual([]);
+  });
+});
+
+describe('sameSeasons', () => {
+  const entry = (seasonNumber: number): SeasonEntry => ({ seasonNumber, state: 'available' });
+
+  it('holds when TMDB lists every season the library has, specials aside', () => {
+    expect(sameSeasons([entry(1), entry(2), entry(3)], [0, 1, 3])).toBe(true);
+  });
+
+  it('fails when the library has a season TMDB lacks, as with anime TMDB keeps in one season', () => {
+    // Oshi no Ko: TMDB has one season of 35 episodes, the library TVDB's seasons 1 and 2.
+    expect(sameSeasons([entry(1)], [1, 2])).toBe(false);
   });
 });
 
