@@ -1,4 +1,4 @@
-import { formatBitrate, formatBytes, formatClock, plainText } from '@/lib/format';
+import { formatBitrate, formatBytes, formatClock, formatRate, plainText } from '@/lib/format';
 import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 
 type Format = typeof import('@/lib/format');
@@ -121,5 +121,15 @@ describe('plainText', () => {
 
   it('collapses runs of blank lines and trims', () => {
     expect(plainText('<br><br>A<br><br><br><br>B<br>')).toBe('A\n\nB');
+  });
+});
+
+describe('formatRate', () => {
+  it('writes a speed with the language’s decimal mark and no trailing zeros', () => {
+    expect(formatRate(1.5, 'sv-SE')).toBe('1,5×');
+    expect(formatRate(1.5, 'en-US')).toBe('1.5×');
+    expect(formatRate(0.75, 'sv-SE')).toBe('0,75×');
+    expect(formatRate(1, 'sv-SE')).toBe('1×');
+    expect(formatRate(2, 'en-US')).toBe('2×');
   });
 });

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { t } from '@/i18n';
 
 import type { Session } from '../session';
-import { serverRequest } from './api';
+import { buildUrl, serverRequest } from './api';
 
 const publicInfo = z.object({ ServerName: z.string().nullish(), Id: z.string(), Version: z.string().nullish() });
 
@@ -57,6 +57,12 @@ export async function startQuickConnect(server: string, deviceId: string) {
   if (!enabled) throw new Error(t.login.quickConnectDisabled);
   return serverRequest(server, 'QuickConnect/Initiate', quickConnectState, { method: 'POST', deviceId });
 }
+
+/**
+ * The server's own web client opened on its Quick Connect page with the code filled in, for a phone
+ * to open from a QR code. The user still picks who signs in and confirms there.
+ */
+export const quickConnectUrl = (server: string, code: string) => buildUrl(server, 'web/#/quickconnect', { code });
 
 export function checkQuickConnect(server: string, secret: string, deviceId: string) {
   return serverRequest(server, 'QuickConnect/Connect', quickConnectState, { query: { secret }, deviceId });

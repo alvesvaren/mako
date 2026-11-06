@@ -1,4 +1,5 @@
 import { authorization, buildUrl, episodeLabel, resumeSeconds, TICKS_PER_SECOND, type BaseItem } from '@/lib/jellyfin/api';
+import { quickConnectUrl } from '@/lib/jellyfin/auth';
 import { libraryQueries } from '@/lib/jellyfin/library';
 
 const item = (fields: Partial<BaseItem> = {}): BaseItem => ({ Id: 'id', Type: 'Episode', ...fields });
@@ -111,5 +112,15 @@ describe('library selectors', () => {
     it('offers nothing when the current episode is not in the list', () => {
       expect(ids(select(['a', 'c']))).toEqual({ previous: undefined, next: undefined });
     });
+  });
+});
+
+describe('quickConnectUrl', () => {
+  it('opens the server’s web client on Quick Connect with the code filled in', () => {
+    expect(quickConnectUrl('https://jf.example.com', '123456')).toBe('https://jf.example.com/web/#/quickconnect?code=123456');
+  });
+
+  it('keeps a server living under a path', () => {
+    expect(quickConnectUrl('https://example.com/jellyfin/', '042001')).toBe('https://example.com/jellyfin/web/#/quickconnect?code=042001');
   });
 });

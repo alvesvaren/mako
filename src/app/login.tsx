@@ -1,18 +1,21 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { QrCode } from '@/components/qr-code';
 import { TextField } from '@/components/text-field';
 import { t } from '@/i18n';
 import { classifyError, describeProblem } from '@/lib/errors';
-import { checkQuickConnect, finishQuickConnect, findServer, startQuickConnect } from '@/lib/jellyfin/auth';
+import { checkQuickConnect, finishQuickConnect, findServer, quickConnectUrl, startQuickConnect } from '@/lib/jellyfin/auth';
 import { useOnline } from '@/lib/network';
 import { getSession, newDeviceId, signIn } from '@/lib/session';
-import { colors, space, type } from '@/theme';
+import { colors, radius, space, type } from '@/theme';
 
 const POLL_MS = 2000;
+const QR_SIZE = 216;
 
 /** Our own errors already read well; network and HTTP failures are named by their cause. */
 function describeLoginError(error: Error, online: boolean) {
@@ -58,7 +61,7 @@ export default function Login() {
   const problem = !online ? t.states.offlineTitle : connect.error ? describeLoginError(connect.error, online) : null;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, pending && styles.split]}>
       <View style={styles.panel}>
         <Text style={type.hero}>
           mako<Text style={{ color: colors.accent }}>.</Text>
@@ -102,13 +105,35 @@ export default function Login() {
           </>
         )}
       </View>
+      {pending ? <ScanCard url={quickConnectUrl(pending.server.url, pending.code)} /> : null}
+    </View>
+  );
+}
+
+/** The same code as a QR code, for a phone to open the server's approval page without typing it. */
+function ScanCard({ url }: { url: string }) {
+  return (
+    <View style={styles.scan}>
+      <View style={styles.halo}>
+        <QrCode value={url} size={QR_SIZE} />
+      </View>
+      <View style={styles.scanHint}>
+        <Ionicons name="phone-portrait-outline" size={14} color={colors.textDim} />
+        <Text style={type.meta}>{t.login.scanHint}</Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, justifyContent: 'center', paddingHorizontal: space.gutter * 2 },
-  panel: { maxWidth: 460, gap: space.md },
+  // Code and steps on the left, the QR code beside them.
+  split: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xl * 2 },
+  panel: { flexShrink: 1, maxWidth: 460, gap: space.md },
+  scan: { alignItems: 'center', gap: space.md },
+  // A soft accent frame that ties the light card to the dark screen.
+  halo: { padding: space.sm, borderRadius: radius.lg + space.sm, backgroundColor: colors.accentDim },
+  scanHint: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   lead: { color: colors.textDim },
   error: { color: colors.danger },
   code: { color: colors.text, fontSize: 56, fontWeight: '700', letterSpacing: 12, marginVertical: space.md },

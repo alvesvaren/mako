@@ -10,11 +10,11 @@ const TICK_MS = 100;
 /** The player reports its time twice a second; never extrapolate further than that from a report. */
 const MAX_EXTRAPOLATION_S = 0.6;
 
-type Anchor = { time: number; at: number; playing: boolean };
+type Anchor = { time: number; at: number; playing: boolean; rate: number };
 
-/** Playback time now, counted on from the player's last time report. */
-function estimate({ time, at, playing }: Anchor) {
-  return playing ? time + Math.min(MAX_EXTRAPOLATION_S, (Date.now() - at) / 1000) : time;
+/** Playback time now, counted on from the player's last time report at the current speed. */
+function estimate({ time, at, playing, rate }: Anchor) {
+  return playing ? time + Math.min(MAX_EXTRAPOLATION_S, (Date.now() - at) / 1000) * rate : time;
 }
 
 /**
@@ -23,12 +23,17 @@ function estimate({ time, at, playing }: Anchor) {
  */
 function usePlaybackAnchor(player: VideoPlayer) {
   // Lazily, so the blocking read happens once rather than on every render.
-  const [anchor] = useState<{ current: Anchor }>(() => ({ current: { time: player.currentTime, at: Date.now(), playing: player.playing } }));
+  const [anchor] = useState<{ current: Anchor }>(() => ({
+    current: { time: player.currentTime, at: Date.now(), playing: player.playing, rate: player.playbackRate },
+  }));
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     anchor.current = { ...anchor.current, time: currentTime, at: Date.now() };
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
-    anchor.current = { time: estimate(anchor.current), at: Date.now(), playing: isPlaying };
+    anchor.current = { ...anchor.current, time: estimate(anchor.current), at: Date.now(), playing: isPlaying };
+  });
+  useEventListener(player, 'playbackRateChange', ({ playbackRate }) => {
+    anchor.current = { ...anchor.current, time: estimate(anchor.current), at: Date.now(), rate: playbackRate };
   });
   return anchor;
 }

@@ -6,7 +6,8 @@ export const login = defineStrings({
     continue: 'Continue',
     connecting: 'Connecting…',
     quickConnectSteps: (server: string) =>
-      `Open Jellyfin on your phone → Settings → Quick Connect and enter the code. Connecting to ${server}.`,
+      `Scan the QR code with your phone, or open Jellyfin → Settings → Quick Connect and enter the code. Connecting to ${server}.`,
+    scanHint: 'Scan to approve on your phone',
     waiting: 'Waiting for approval…',
     reconnecting: 'Lost contact, trying again…',
     newCode: 'New code',
@@ -19,7 +20,8 @@ export const login = defineStrings({
     continue: 'Fortsätt',
     connecting: 'Ansluter…',
     quickConnectSteps: (server: string) =>
-      `Öppna Jellyfin på telefonen → Inställningar → Quick Connect och ange koden. Ansluter till ${server}.`,
+      `Skanna QR-koden med telefonen, eller öppna Jellyfin → Inställningar → Quick Connect och ange koden. Ansluter till ${server}.`,
+    scanHint: 'Skanna för att godkänna på telefonen',
     waiting: 'Väntar på godkännande…',
     reconnecting: 'Tappade kontakten, försöker igen…',
     newCode: 'Ny kod',

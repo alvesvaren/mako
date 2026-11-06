@@ -3,6 +3,7 @@ import { stringsFor } from '@/i18n';
 /** Sample arguments by parameter name, optional values left out too. A new parameter name needs a sample here. */
 const SAMPLES: Record<string, unknown[]> = {
   address: ['https://seerr.example.com'],
+  collection: ['The Lord of the Rings Collection'],
   date: ['14 Nov'],
   day: ['tomorrow', 'Fri 14 Nov'],
   duration: ['2 h'],
