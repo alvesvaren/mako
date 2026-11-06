@@ -1,57 +1,69 @@
 import qrcode from 'qrcode-generator';
 
-/** A horizontal stretch of dark modules, drawn as one rounded pill. */
-export type QrRun = { row: number; col: number; length: number };
+type Position = { row: number; col: number };
 
 export type QrLayout = {
   /** Modules along each side. */
   size: number;
-  /** Dark modules outside the finder patterns and the badge, merged along each row. */
-  runs: QrRun[];
+  /** Dark modules outside the finder and alignment patterns, each drawn as a dot. */
+  dots: Position[];
   /** Top-left corners of the three 7×7 finder patterns, drawn as shapes of their own. */
-  finders: { row: number; col: number }[];
-  /** The square of modules left clear in the middle for a badge: its first module and its side. */
-  badge: { start: number; length: number };
+  finders: Position[];
+  /** Top-left corners of the 5×5 alignment patterns, drawn as shapes of their own. */
+  alignments: Position[];
 };
 
 export const FINDER_SIZE = 7;
+export const ALIGNMENT_SIZE = 5;
 
 /**
- * A QR code broken into shapes to draw. Quartile error correction recovers the modules the badge
- * covers with plenty to spare; a badge of `badgeModules` (rounded up to center on the grid) covers
- * under 4% of a code this app shows.
+ * Centres of a version's alignment patterns along one axis, per the QR specification: the first at
+ * 6, the last 7 from the far edge, and the rest evenly spaced between them on even positions.
  */
-export function qrLayout(text: string, badgeModules = 7): QrLayout {
-  const code = qrcode(0, 'Q');
+function alignmentAxis(version: number) {
+  if (version === 1) return [];
+  const count = Math.floor(version / 7) + 2;
+  const size = version * 4 + 17;
+  const step = version === 32 ? 26 : Math.ceil((version * 4 + 4) / (count * 2 - 2)) * 2;
+  const axis = [6];
+  for (let position = size - 7; axis.length < count; position -= step) axis.splice(1, 0, position);
+  return axis;
+}
+
+/**
+ * A QR code broken into shapes to draw, at medium error correction. The finder and alignment
+ * patterns are drawn whole rather than as dots: scanners locate the code by their exact proportions.
+ */
+export function qrLayout(text: string): QrLayout {
+  const code = qrcode(0, 'M');
   code.addData(text);
   code.make();
   const size = code.getModuleCount();
+  const version = (size - 17) / 4;
 
   const finders = [
     { row: 0, col: 0 },
     { row: 0, col: size - FINDER_SIZE },
     { row: size - FINDER_SIZE, col: 0 },
   ];
-  // Every QR code has an odd side, so an odd badge sits exactly in the middle.
-  const badgeLength = badgeModules + ((size - badgeModules) % 2);
-  const badge = { start: (size - badgeLength) / 2, length: badgeLength };
+  const within = (point: Position, corner: Position, side: number) =>
+    point.row >= corner.row && point.row < corner.row + side && point.col >= corner.col && point.col < corner.col + side;
+  const inFinder = (point: Position) => finders.some((finder) => within(point, finder, FINDER_SIZE));
 
-  const within = (value: number, start: number, length: number) => value >= start && value < start + length;
-  const covered = (row: number, col: number) =>
-    finders.some((finder) => within(row, finder.row, FINDER_SIZE) && within(col, finder.col, FINDER_SIZE)) ||
-    (within(row, badge.start, badge.length) && within(col, badge.start, badge.length));
+  const axis = alignmentAxis(version);
+  const half = (ALIGNMENT_SIZE - 1) / 2;
+  const alignments = axis
+    .flatMap((row) => axis.map((col) => ({ row, col })))
+    // The three spots the finder patterns take have none.
+    .filter((centre) => !inFinder(centre))
+    .map(({ row, col }) => ({ row: row - half, col: col - half }));
 
-  const runs: QrRun[] = [];
+  const dots: Position[] = [];
   for (let row = 0; row < size; row++) {
-    let start = -1;
-    for (let col = 0; col <= size; col++) {
-      const dark = col < size && code.isDark(row, col) && !covered(row, col);
-      if (dark && start < 0) start = col;
-      if (!dark && start >= 0) {
-        runs.push({ row, col: start, length: col - start });
-        start = -1;
-      }
+    for (let col = 0; col < size; col++) {
+      const point = { row, col };
+      if (code.isDark(row, col) && !inFinder(point) && !alignments.some((corner) => within(point, corner, ALIGNMENT_SIZE))) dots.push(point);
     }
   }
-  return { size, runs, finders, badge };
+  return { size, dots, finders, alignments };
 }

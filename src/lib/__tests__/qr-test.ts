@@ -1,11 +1,11 @@
 import qrcode from 'qrcode-generator';
 
-import { FINDER_SIZE, qrLayout } from '@/lib/qr';
+import { ALIGNMENT_SIZE, FINDER_SIZE, qrLayout } from '@/lib/qr';
 
 const URL = 'https://jellyfin.example.com/web/#/quickconnect?code=123456';
 
 function reference(text: string) {
-  const code = qrcode(0, 'Q');
+  const code = qrcode(0, 'M');
   code.addData(text);
   code.make();
   return code;
@@ -14,25 +14,19 @@ function reference(text: string) {
 describe('qrLayout', () => {
   const layout = qrLayout(URL);
   const code = reference(URL);
-  const inSquare = (row: number, col: number, top: number, left: number, side: number) =>
-    row >= top && row < top + side && col >= left && col < left + side;
-  const inFinder = (row: number, col: number) => layout.finders.some((finder) => inSquare(row, col, finder.row, finder.col, FINDER_SIZE));
-  const inBadge = (row: number, col: number) => inSquare(row, col, layout.badge.start, layout.badge.start, layout.badge.length);
+  const inside = (row: number, col: number, corners: { row: number; col: number }[], side: number) =>
+    corners.some((corner) => row >= corner.row && row < corner.row + side && col >= corner.col && col < corner.col + side);
+  const inPattern = (row: number, col: number) =>
+    inside(row, col, layout.finders, FINDER_SIZE) || inside(row, col, layout.alignments, ALIGNMENT_SIZE);
 
-  it('draws every dark module outside the finders and badge, and nothing else', () => {
-    const drawn = new Set(layout.runs.flatMap(({ row, col, length }) => Array.from({ length }, (_, offset) => `${row}:${col + offset}`)));
+  it('draws a dot for every dark module outside the finder and alignment patterns, and nothing else', () => {
+    const drawn = new Set(layout.dots.map(({ row, col }) => `${row}:${col}`));
+    expect(drawn.size).toBe(layout.dots.length);
     for (let row = 0; row < layout.size; row++) {
       for (let col = 0; col < layout.size; col++) {
-        const expected = code.isDark(row, col) && !inFinder(row, col) && !inBadge(row, col);
-        expect(drawn.has(`${row}:${col}`)).toBe(expected);
+        expect(drawn.has(`${row}:${col}`)).toBe(code.isDark(row, col) && !inPattern(row, col));
       }
     }
-  });
-
-  it('merges neighbouring modules in a row into one run', () => {
-    expect(layout.runs.some(({ length }) => length > 1)).toBe(true);
-    const keys = layout.runs.map(({ row, col }) => `${row}:${col}`);
-    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('puts the finders in three corners, where the code has them', () => {
@@ -49,9 +43,20 @@ describe('qrLayout', () => {
     }
   });
 
-  it('centres the badge and keeps it small enough for error correction to recover', () => {
-    const { start, length } = layout.badge;
-    expect(start * 2 + length).toBe(layout.size);
-    expect((length * length) / (layout.size * layout.size)).toBeLessThan(0.05);
+  it('finds the alignment patterns where the code has them', () => {
+    // A version 4 code has one, centred at 26,26.
+    expect(layout.size).toBe(33);
+    expect(layout.alignments).toEqual([{ row: 24, col: 24 }]);
+    for (const { row, col } of layout.alignments) {
+      expect(code.isDark(row, col)).toBe(true);
+      expect(code.isDark(row + 1, col + 1)).toBe(false);
+      expect(code.isDark(row + 2, col + 2)).toBe(true);
+    }
+  });
+
+  it('leaves the alignment spots under the finders empty in larger codes', () => {
+    const large = qrLayout('x'.repeat(150));
+    expect(large.alignments).toHaveLength(6);
+    expect(large.alignments.every(({ row, col }) => !inside(row, col, large.finders, FINDER_SIZE))).toBe(true);
   });
 });
