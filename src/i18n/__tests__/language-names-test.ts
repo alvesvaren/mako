@@ -1,20 +1,21 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { native } from '@test/native';
+
 type LanguageNames = typeof import('@/i18n/language-names');
 
 /** Loads `language-names` as on a device set to `languageTag`, optionally on an engine without `Intl.DisplayNames`. */
-function namesIn(languageTag: string, { displayNames = true } = {}): LanguageNames['languageName'] {
+async function namesIn(languageTag: string, { displayNames = true } = {}): Promise<LanguageNames['languageName']> {
   const original = Intl.DisplayNames;
-  let names: LanguageNames | undefined;
   try {
     if (!displayNames) delete (Intl as { DisplayNames?: unknown }).DisplayNames;
-    jest.isolateModules(() => {
-      jest.doMock('expo-localization', () => ({ getLocales: () => [{ languageTag, languageCode: languageTag.slice(0, 2) }] }));
-      names = require('@/i18n/language-names') as LanguageNames;
-    });
+    native().locale = languageTag;
+    vi.resetModules();
+    const names: LanguageNames = await import('@/i18n/language-names');
+    return names.languageName;
   } finally {
     (Intl as { DisplayNames?: unknown }).DisplayNames = original;
   }
-  if (!names) throw new Error('language-names did not load');
-  return names.languageName;
 }
 
 /** Every ISO 639-2 code the module maps, terminologic and bibliographic. */
@@ -27,9 +28,9 @@ const CODES = [
 describe.each([
   ['en-US', { swe: 'Swedish', ger: 'German', deu: 'German', nob: 'Norwegian', eng: 'English', fre: 'French' }],
   ['sv-SE', { swe: 'Svenska', ger: 'Tyska', deu: 'Tyska', nob: 'Norska', eng: 'Engelska', fre: 'Franska' }],
-])('in %s', (languageTag, expected) => {
-  const withIntl = namesIn(languageTag);
-  const withoutIntl = namesIn(languageTag, { displayNames: false });
+])('in %s', async (languageTag, expected) => {
+  const withIntl = await namesIn(languageTag);
+  const withoutIntl = await namesIn(languageTag, { displayNames: false });
 
   it.each([
     ['with Intl.DisplayNames', withIntl],

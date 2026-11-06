@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/state-view';
 import { StatusPill } from '@/components/status-pill';
 import { t } from '@/i18n';
 import type { BaseItem } from '@/lib/jellyfin/api';
-import { libraryQueries } from '@/lib/jellyfin/library';
+import { libraryQueries, newestFirst } from '@/lib/jellyfin/library';
 import { useOnline } from '@/lib/network';
 import { useAccounts, useSession } from '@/lib/session';
 import { colors, motion, space } from '@/theme';
@@ -129,10 +129,13 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
   const resume = useQuery(libraryQueries.resume());
   const nextUp = useQuery(libraryQueries.nextUp());
   const favorites = useQuery(libraryQueries.favorites());
-  const latest = useQueries({ queries: (views.data ?? []).map(({ Id }) => libraryQueries.latest(Id)) });
+  const libraries = views.data ?? [];
+  const latest = useQueries({ queries: libraries.map(({ Id }) => libraryQueries.latest(Id)) });
+  const suggestions = useQueries({ queries: libraries.map(({ Id }) => libraryQueries.suggestions(Id)) });
+  const recentlyAdded = newestFirst(latest.map(({ data }) => data));
 
-  const queries = [views, resume, nextUp, favorites, ...latest];
-  const hasContent = [resume, nextUp, favorites, ...latest].some(({ data }) => data?.length);
+  const queries = [views, resume, nextUp, favorites, ...latest, ...suggestions];
+  const hasContent = [resume, nextUp, favorites, ...latest, ...suggestions].some(({ data }) => data?.length);
   const state = loadState(queries, hasContent);
   // Rows from an earlier load stay up when a refresh fails; the pill says they may be out of date.
   // Offline has its own pill, and queries pause rather than fail then.
@@ -150,8 +153,9 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
         <Row title={t.home.continueWatching} items={resume.data} variant="landscape" onSelect={openItem} autoFocus={autoFocus} />
         <Row title={t.home.nextUp} items={nextUp.data} variant="landscape" onSelect={openItem} />
         <Row title={t.home.favorites} items={favorites.data} variant="poster" onSelect={openItem} />
-        {views.data?.map((view, index) => (
-          <Row key={view.Id} title={t.home.newIn(view.Name ?? '')} items={latest[index]?.data} variant="poster" onSelect={openItem} />
+        <Row title={t.home.recentlyAdded} items={recentlyAdded} variant="poster" onSelect={openItem} />
+        {libraries.map((view, index) => (
+          <Row key={view.Id} title={view.Name ?? ''} items={suggestions[index]?.data} variant="poster" onSelect={openItem} />
         ))}
         <LoadFallback state={state} empty={<HomeEmpty hasLibraries={Boolean(views.data?.length)} />} />
       </ScrollView>

@@ -1,14 +1,6 @@
+import { describe, expect, it, vi } from 'vitest';
 import type * as SessionModule from '@/lib/session';
-
-jest.mock('expo-secure-store', () => {
-  const store = new Map<string, string>();
-  return {
-    store,
-    getItemAsync: jest.fn(async (key: string) => store.get(key) ?? null),
-    setItemAsync: jest.fn(async (key: string, value: string) => void store.set(key, value)),
-    deleteItemAsync: jest.fn(async (key: string) => void store.delete(key)),
-  };
-});
+import { native, seedStorage } from '@test/native';
 
 type Store = Map<string, string>;
 
@@ -19,11 +11,11 @@ const carol = { ...SERVER, token: 'token-c', userId: 'c', userName: 'Carol', dev
 
 /** A fresh app start: the module's state is rebuilt from what storage holds. */
 async function launch(stored: Record<string, unknown> = {}) {
-  jest.resetModules();
-  const { store } = jest.requireMock<{ store: Store }>('expo-secure-store');
+  vi.resetModules();
+  const store = native().secureStore;
   store.clear();
-  Object.entries(stored).forEach(([key, value]) => store.set(key, typeof value === 'string' ? value : JSON.stringify(value)));
-  const session = jest.requireActual<typeof SessionModule>('@/lib/session');
+  seedStorage(stored);
+  const session: typeof SessionModule = await import('@/lib/session');
   await session.bootstrap();
   return { session, store };
 }

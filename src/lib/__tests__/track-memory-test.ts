@@ -1,19 +1,9 @@
-import * as SecureStore from 'expo-secure-store';
-
+import { beforeEach, describe, expect, it } from 'vitest';
+import { native } from '@test/native';
 import type { Track } from '@/lib/jellyfin/playback';
 import { recall, remember, trackMemoryQueries } from '@/lib/track-memory';
 
-jest.mock('expo-secure-store', () => {
-  const store = new Map<string, string>();
-  return {
-    store,
-    getItemAsync: jest.fn(async (key: string) => store.get(key) ?? null),
-    setItemAsync: jest.fn(async (key: string, value: string) => void store.set(key, value)),
-    deleteItemAsync: jest.fn(async (key: string) => void store.delete(key)),
-  };
-});
-
-const store = (SecureStore as unknown as { store: Map<string, string> }).store;
+const store = native().secureStore;
 
 let nextIndex = 0;
 const track = (fields: Partial<Track> = {}): Track => ({

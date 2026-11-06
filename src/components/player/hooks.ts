@@ -3,6 +3,7 @@ import { useEventListener } from 'expo';
 import type { AudioTrack, PlayerError, SubtitleTrack, VideoPlayer } from 'expo-video';
 import { useEffect, useRef, useState } from 'react';
 
+import { refreshedAfterPlayback } from '@/lib/jellyfin/library';
 import { reportProgress, reportStart, reportStop, type Stream, type Track } from '@/lib/jellyfin/playback';
 import { sourceOf, takePlayer } from '@/lib/player';
 import { recall, remember, trackMemoryQueries, type Remembered } from '@/lib/track-memory';
@@ -148,8 +149,8 @@ export function usePlaybackReporting(player: VideoPlayer, stream: Stream, startS
       // stale stream and then remount it once the fresh one arrives.
       queryClient.removeQueries({ queryKey: ['stream', stream.itemId] });
       // Refreshes resume points everywhere, but never a stream: refetching the one the next
-      // player is using would swap its session and remount it.
-      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'stream' }));
+      // player is using would swap its session and remount it. Home's random picks stay put too.
+      reportStop(stream, progress.current).then(() => queryClient.invalidateQueries({ predicate: refreshedAfterPlayback }));
     };
   }, [stream, queryClient]);
 }

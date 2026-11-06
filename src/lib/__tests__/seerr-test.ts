@@ -1,3 +1,6 @@
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localeTag, t } from '@/i18n';
 import { HttpError } from '@/lib/jellyfin/api';
 import {
@@ -234,8 +237,8 @@ describe('statusLabel', () => {
 });
 
 describe('upcomingLabel', () => {
-  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => vi.useRealTimers());
 
   const none = { releaseDate: null, firstAirDate: null, nextEpisodeToAir: null };
 
@@ -272,8 +275,8 @@ describe('upcomingLabel', () => {
 });
 
 describe('nextEpisode', () => {
-  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => vi.useRealTimers());
 
   const episode = (airDate: string | null, name?: string | null) => ({ nextEpisodeToAir: { seasonNumber: 2, episodeNumber: 5, airDate, name } });
 
@@ -298,8 +301,8 @@ describe('nextEpisode', () => {
 });
 
 describe('pendingEpisodes', () => {
-  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => vi.useRealTimers());
 
   const season = {
     seasonNumber: 3,
@@ -366,8 +369,8 @@ describe('sameSeasons', () => {
 });
 
 describe('unlistedSeasons', () => {
-  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 10, 4, 15, 0) }));
+  afterEach(() => vi.useRealTimers());
 
   const entry = (seasonNumber: number, state: SeasonEntry['state'], airDate: string | null = '2020-01-01'): SeasonEntry => ({ seasonNumber, state, airDate });
   const numbers = (entries: SeasonEntry[]) => entries.map(({ seasonNumber }) => seasonNumber);
@@ -384,8 +387,8 @@ describe('unlistedSeasons', () => {
 
 describe('formatAirDay', () => {
   // Late in the evening, so a UTC-based count would already be on the next day in some zones.
-  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 10, 4, 23, 30) }));
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 10, 4, 23, 30) }));
+  afterEach(() => vi.useRealTimers());
 
   it('counts whole local days', () => {
     expect(daysUntil('2026-11-04')).toBe(0);
@@ -477,16 +480,20 @@ describe('withdrawable', () => {
 
 describe('Seerr responses', () => {
   const BASE = 'https://seerr.example.com/';
-  const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
+  /** Seerr at the network edge: each test queues the answer to its next request. */
+  const seerr = setupServer();
+  const sent: string[] = [];
+  seerr.events.on('request:start', ({ request }) => void sent.push(request.url));
 
-  beforeEach(() => {
-    fetchMock.mockReset();
-    globalThis.fetch = fetchMock as typeof fetch;
+  beforeAll(() => seerr.listen({ onUnhandledFrame: 'error' }));
+  afterEach(() => {
+    seerr.resetHandlers();
+    sent.length = 0;
   });
+  afterAll(() => seerr.close());
 
   function respond(body: unknown, status = 200) {
-    const text = body === undefined ? '' : JSON.stringify(body);
-    fetchMock.mockResolvedValueOnce({ ok: status < 400, status, text: async () => text, json: async () => JSON.parse(text) } as Response);
+    seerr.use(http.all(`${BASE}*`, () => (body === undefined ? new HttpResponse(null, { status }) : HttpResponse.json(body, { status })), { once: true }));
   }
 
   async function run<T>(options: { queryFn?: unknown }): Promise<T> {
@@ -549,7 +556,7 @@ describe('Seerr responses', () => {
   it('reads a series, ignoring 4K and settled requests when placing its seasons', async () => {
     respond(tvDetails);
     const details = await run<Parameters<typeof seasonEntries>[0]>(seerrQueries.details(BASE, 'tv', 1399));
-    expect(fetchMock.mock.calls[0][0]).toBe('https://seerr.example.com/api/v1/tv/1399');
+    expect(sent[0]).toBe('https://seerr.example.com/api/v1/tv/1399');
     expect(seasonEntries(details).map(({ seasonNumber, state }) => [seasonNumber, state])).toEqual([
       [1, 'available'],
       [2, 'missing'],
@@ -573,7 +580,7 @@ describe('Seerr responses', () => {
       ],
     });
     const season = await run<Parameters<typeof pendingEpisodes>[0]>(seerrQueries.season(BASE, 1399, 3));
-    expect(fetchMock.mock.calls[0][0]).toBe('https://seerr.example.com/api/v1/tv/1399/season/3');
+    expect(sent[0]).toBe('https://seerr.example.com/api/v1/tv/1399/season/3');
     expect(season.episodes.map(({ episodeNumber, airDate }) => [episodeNumber, airDate])).toEqual([
       [1, '2026-10-14'],
       [2, null],
@@ -620,7 +627,7 @@ describe('Seerr responses', () => {
   });
 
   it('falls back to a generic message when a refusal has no body', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, text: async () => '', json: async () => Promise.reject(new SyntaxError('empty')) } as unknown as Response);
+    respond(undefined, 500);
     await expect(run(seerrQueries.details(BASE, 'tv', 1))).rejects.toMatchObject({ status: 500 });
   });
 
@@ -646,7 +653,7 @@ describe('Seerr responses', () => {
         ],
       });
       const requested = await run<{ tmdbId: number; mediaType: string }[]>(seerrQueries.requested(BASE));
-      expect(String(fetchMock.mock.calls[0][0])).toContain('filter=unavailable');
+      expect(new URL(sent[0]).searchParams.get('filter')).toBe('unavailable');
       expect(requested.map(({ mediaType, tmdbId }) => `${mediaType}-${tmdbId}`)).toEqual(['tv-1', 'movie-1', 'tv-3']);
     });
 

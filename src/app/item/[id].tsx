@@ -12,7 +12,7 @@ import { MediaCard } from '@/components/media-card';
 import { PendingEpisodeCard, usePendingEpisodes, useSeriesSeerr, type SeriesSeerr } from '@/components/pending-episodes';
 import { PlayedButton } from '@/components/played-button';
 import { RequestSeasonsButton } from '@/components/request-seasons-button';
-import { CardRow } from '@/components/row';
+import { CardRow, Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { usePlayedToggle } from '@/hooks/played';
 import { t } from '@/i18n';
@@ -216,6 +216,7 @@ function ItemDetails({ item, onPick }: ItemDetailsProps) {
           {item.Type === 'Series' ? <SeriesActions series={item} {...actions} /> : <PlayActions item={item} {...actions} />}
         </View>
         {seriesId ? <Seasons seriesId={seriesId} currentEpisode={item.Type === 'Episode' ? item : undefined} onFocus={browse} onSelect={pick} /> : null}
+        {item.Type !== 'Episode' ? <Collections item={item} onFocus={browse} /> : null}
       </ScrollView>
     </View>
   );
@@ -293,6 +294,44 @@ function FavoriteButton({ item, onFocus }: { item: BaseItem; onFocus: () => void
       accessibilityLabel={favorite ? t.item.removeFavorite : t.item.addFavorite}
       onPress={() => !toggle.isPending && toggle.mutate(!favorite)}
       onFocus={onFocus}
+    />
+  );
+}
+
+type CollectionsProps = {
+  item: BaseItem;
+  /** Focus entered one of the rows. */
+  onFocus: () => void;
+};
+
+/** The collections the item is part of, each a row in release order with the item itself marked. Nothing when there are none. */
+function Collections({ item, onFocus }: CollectionsProps) {
+  // A server without the endpoint fails this; the page then simply has no collection rows.
+  const { data: collections } = useQuery(libraryQueries.collections(item.Id));
+  if (!collections?.length) return null;
+  return (
+    // Scrolls only as far as needed to show the rows, so the details above stay in view.
+    <View style={styles.collections} scrollSnapAlign="end">
+      {collections.map((collection) => (
+        <CollectionRow key={collection.Id} collection={collection} currentId={item.Id} onFocus={onFocus} />
+      ))}
+    </View>
+  );
+}
+
+function CollectionRow({ collection, currentId, onFocus }: { collection: BaseItem; currentId: string; onFocus: () => void }) {
+  const { data: items } = useQuery(libraryQueries.collection(collection.Id));
+  const current = items?.findIndex(({ Id }) => Id === currentId) ?? -1;
+  const open = ({ Id }: BaseItem) => Id !== currentId && router.push({ pathname: '/item/[id]', params: { id: Id } });
+  return (
+    <Row
+      title={t.item.partOf(collection.Name ?? t.item.untitled)}
+      items={items}
+      variant="poster"
+      onSelect={open}
+      onFocus={onFocus}
+      initialIndex={current >= 0 ? current : undefined}
+      selectedId={currentId}
     />
   );
 }
@@ -452,6 +491,7 @@ const styles = StyleSheet.create({
   noOverview: { color: colors.textFaint },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
   seasons: { marginTop: space.xl, gap: space.md },
+  collections: { marginTop: space.xl },
   seasonTabs: { paddingHorizontal: space.gutter, gap: space.sm },
   // About an episode row's height, so the page does not jump when the episodes arrive.
   episodesLoading: { height: cardSize.landscape.height + space.xl * 2 + space.lg },

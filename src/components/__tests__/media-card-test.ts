@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import type { BaseItem } from '@/lib/jellyfin/api';
 
 import { captions, progressOf } from '../media-card';

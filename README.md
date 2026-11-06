@@ -22,6 +22,7 @@ Built with Expo SDK 58 and react-native-tvos 0.88. Playback runs on Media3 throu
 - Hold left or right to scrub, with trickplay thumbnails above the seek bar.
 - When the TV's hardware decoder crashes during a seek, Mako reopens the stream at the same position.
 - Mako resumes where you stopped, including a rewatch of something already marked played.
+- Play at 0.75× to 2× from the speed button in the control bar. The pitch stays the same, and the next episode starts at 1× again.
 - Progress goes back to Jellyfin. The Jellyfin dashboard and other clients can play, pause and seek on the TV.
 
 ### Subtitles and audio
@@ -48,7 +49,8 @@ Built with Expo SDK 58 and react-native-tvos 0.88. Playback runs on Media3 throu
 
 ### Browsing
 
-- Home has **Continue watching**, **Next up**, **Favorites**, and the newest titles per library, with a tab for each movie and series library.
+- Home has **Continue watching**, **Next up**, **Favorites**, and **Recently added** from every library in one row. Below that, each library gets a row of titles picked at random, unwatched ones first. The pick stays the same until the app restarts. Each movie and series library also has its own tab.
+- A movie's page shows the collections it belongs to, such as *Part of The Lord of the Rings*, with the films in release order. Needs a Jellyfin server new enough to list an item's collections.
 - Sort a library A–Z, by recently added or by release year, or show only unwatched titles. Mako remembers the choice per library.
 - On a series, you pick the season and episode in place on the details page.
 - Mark a title as watched or unwatched with a button. On an episode, hold OK.
@@ -63,7 +65,7 @@ Built with Expo SDK 58 and react-native-tvos 0.88. Playback runs on Media3 throu
 
 ### The rest
 
-- Sign-in is Quick Connect only. Type the server address once, as `jellyfin.lan` or `10.0.0.5:8096`, and Mako finds the scheme and port.
+- Sign-in is Quick Connect only. Type the server address once, as `jellyfin.lan` or `10.0.0.5:8096`, and Mako finds the scheme and port. Enter the code in Jellyfin, or scan the QR code next to it. The QR code opens the server's Quick Connect page with the code filled in.
 - When the network drops, screens pause instead of failing and refresh once it returns. An unreachable server, an expired session and an empty library each get their own screen.
 - The UI is in English and Swedish, picked from the TV's language.
 
@@ -99,6 +101,26 @@ pnpm typecheck
 ```bash
 pnpm test
 ```
+
+### Run against a mock server
+
+`scripts/mock-jellyfin/` is a fake Jellyfin server with a made-up library and watch history: movies, two collections, series under way, and home videos. Use it to try UI changes in an emulator without a real server or the TV.
+
+```bash
+pnpm mock-server
+```
+
+In the app, sign in with `10.0.2.2:8096` from the Android emulator, or the computer's LAN address from a device. Quick Connect approves itself after 4 seconds (`MOCK_APPROVE_MS`), or at once from `http://localhost:8096/mock/approve`. Every title plays the same video: the file in `MOCK_VIDEO`, or else a 10-minute test pattern that the server makes with ffmpeg on first use. Artwork is generated SVG.
+
+### Tests
+
+The tests run on Vitest. Most of them are integration tests that run Mako's own queries, and whole screens, against the same mock Jellyfin server behind [MSW](https://mswjs.io). Only the network and Expo's native modules are faked:
+
+- `test/jellyfin.ts` puts the mock server behind MSW, with a fresh library and a signed-in user for each test.
+- `test/setup.ts` stubs the native modules, backed by state in `test/native.ts` (storage, language, network, route params).
+- Screens render through react-native-web in jsdom. `test/react-native.ts` adds the TV APIs that react-native-web lacks. Rows are found by `role="heading"` and cards by name, the same semantics TalkBack reads.
+
+Expo officially supports only Jest. Vitest works here because nothing under test needs a real native module.
 
 ### Test playback on a release build
 

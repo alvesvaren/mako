@@ -13,6 +13,7 @@ import { ControlBar } from '@/components/player/control-bar';
 import { PlaybackFailure, StreamFailure } from '@/components/player/failure';
 import { usePlaybackReporting, usePlayer, useScrub, useTracks } from '@/components/player/hooks';
 import { PlaybackInfo } from '@/components/player/playback-info';
+import { SpeedMenu } from '@/components/player/speed-menu';
 import { SubtitleOverlay } from '@/components/player/subtitle-overlay';
 import { Timeline, type TimelineRef } from '@/components/player/timeline';
 import { TrackMenu } from '@/components/player/track-menu';
@@ -63,7 +64,7 @@ const SKIP_LABELS: Record<SegmentType, string> = {
 type FocusArea = 'timeline' | 'controls' | 'skip';
 
 /** The side panel that is open, if any. */
-type Panel = 'tracks' | 'info';
+type Panel = 'tracks' | 'speed' | 'info';
 
 export default function PlayerScreen() {
   const { id, start } = useLocalSearchParams<{ id: string; start?: string }>();
@@ -115,6 +116,8 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   });
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  // Every player starts at 1×, so the speed resets with the next episode.
+  const { playbackRate } = useEvent(player, 'playbackRateChange', { playbackRate: 1 });
   const { duration } = useEvent(player, 'sourceLoad', {
     videoSource: null,
     duration: player.duration,
@@ -309,7 +312,9 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
                 onNext={next && (() => playEpisode(next))}
                 onTogglePlay={togglePlay}
                 delivery={delivery}
+                rate={playbackRate}
                 onTracks={() => openPanel('tracks')}
+                onSpeed={() => openPanel('speed')}
                 onInfo={() => openPanel('info')}
                 onFocus={() => (focusArea.current = 'controls')}
               />
@@ -331,6 +336,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
       )}
 
       {panel === 'tracks' && !failure ? <TrackMenu tracks={tracks} onClose={closePanel} /> : null}
+      {panel === 'speed' && !failure ? <SpeedMenu rate={playbackRate} onPick={(rate) => (player.playbackRate = rate)} onClose={closePanel} /> : null}
       {panel === 'info' && !failure ? <PlaybackInfo stream={stream} selection={tracks.selection} onClose={closePanel} /> : null}
     </View>
   );

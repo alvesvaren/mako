@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import type { Capabilities, VideoDecoder } from '../../../modules/mako-codecs';
 import { autoBitrate } from '@/lib/bitrate';
 import { decoderLine, levelName } from '@/lib/capabilities-text';

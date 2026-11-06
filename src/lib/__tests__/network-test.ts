@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { isOnline } from '@/lib/network';
 
 describe('isOnline', () => {

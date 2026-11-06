@@ -73,7 +73,9 @@ export function CardRow<T>({ title, data, variant, keyOf, renderCard, snapOffset
 
   return (
     <View style={styles.row} scrollSnapOffset={snapOffset}>
-      <Text style={[type.section, styles.title]}>{title}</Text>
+      <Text role="heading" style={[type.section, styles.title]}>
+        {title}
+      </Text>
       {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
       <TVFocusGuideView trapFocusLeft trapFocusRight>
       <FlatList

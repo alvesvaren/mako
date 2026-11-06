@@ -24,6 +24,9 @@ const ratingFormat = new Intl.NumberFormat(localeTag, { minimumFractionDigits: 1
 /** A community rating with one decimal in the device's notation: "7.4", or "7,4" in Swedish. */
 export const formatRating = (rating: number) => ratingFormat.format(rating);
 
+/** A playback speed such as `1,5×`, in the app's language. */
+export const formatRate = (rate: number, locale = localeTag) => `${rate.toLocaleString(locale, { maximumFractionDigits: 2 })}×`;
+
 const decimal = (value: number, locale: string, digits: number) =>
   value.toLocaleString(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 

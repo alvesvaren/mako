@@ -17,6 +17,8 @@ export const player = defineStrings({
     forced: 'Forced',
     mono: 'Mono',
     stereo: 'Stereo',
+    speed: 'Speed',
+    normalSpeed: 'Normal',
 
     noPlayableStream: 'The server offered no playable stream',
     playbackFailed: 'Playback failed',
@@ -85,6 +87,8 @@ export const player = defineStrings({
     forced: 'Tvingad',
     mono: 'Mono',
     stereo: 'Stereo',
+    speed: 'Hastighet',
+    normalSpeed: 'Normal',
 
     noPlayableStream: 'Servern erbjöd ingen spelbar ström',
     playbackFailed: 'Uppspelningen misslyckades',

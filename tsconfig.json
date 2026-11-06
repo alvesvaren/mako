@@ -8,11 +8,15 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@test/*": [
+        "./test/*"
       ]
     },
     "types": [
-      "jest"
-    ]
+      "node"
+    ],
+    "allowImportingTsExtensions": true
   },
   "include": [
     "**/*.ts",

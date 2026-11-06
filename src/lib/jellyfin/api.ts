@@ -108,6 +108,10 @@ export const baseItem = z.object({
   OfficialRating: z.string().nullish(),
   CommunityRating: z.number().nullish(),
   RunTimeTicks: z.number().nullish(),
+  /** When the item was added to the library. */
+  DateCreated: z.string().nullish(),
+  /** Folders only: when something was last added inside, such as a series' newest episode. */
+  DateLastMediaAdded: z.string().nullish(),
   Genres: z.array(z.string()).nullish(),
   /** Series only: `Continuing` or `Ended`, from the metadata provider. */
   Status: z.string().nullish(),

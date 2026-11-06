@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { LibrarySort, LibraryView } from '../library-view';
 import { requireSession } from '../session';
-import { api, baseItem, itemList, TICKS_PER_SECOND } from './api';
+import { api, baseItem, itemList, TICKS_PER_SECOND, type BaseItem } from './api';
 
 const segmentType = z.enum(['Intro', 'Outro', 'Recap', 'Preview', 'Commercial', 'Unknown']);
 
@@ -15,6 +15,8 @@ export type Segment = { id: string; type: SegmentType; start: number; end: numbe
 
 const CARD_FIELDS = 'Overview,ProviderIds';
 const ROW_LIMIT = 16;
+/** The rows home merges and fills from several libraries hold a little more. */
+const MIXED_ROW_LIMIT = 24;
 const PAGE_SIZE = 60;
 
 const userId = () => requireSession().userId;
@@ -85,14 +87,64 @@ export const libraryQueries = {
       select: ({ Items }) => Items,
     }),
 
+  /** One library's newest additions; new episodes of one series come grouped as the series. */
   latest: (parentId: string) =>
     queryOptions({
       queryKey: ['latest', parentId],
       queryFn: ({ signal }) =>
         api('Items/Latest', baseItem.array(), {
-          query: { userId: userId(), parentId, limit: ROW_LIMIT, fields: CARD_FIELDS },
+          query: { userId: userId(), parentId, limit: MIXED_ROW_LIMIT, fields: `${CARD_FIELDS},DateCreated,DateLastMediaAdded` },
           signal,
         }),
+    }),
+
+  /**
+   * A random pick of a library's titles, unwatched ones first, topped up with watched ones so the row
+   * is never empty. Kept for the session: reshuffling on every refetch would move cards under focus.
+   */
+  suggestions: (parentId: string) =>
+    queryOptions({
+      queryKey: ['suggestions', parentId],
+      staleTime: Infinity,
+      // One query sorted by watched state, not an unwatched and a watched query joined: Jellyfin merges a
+      // series split over several folders in the first two, but the IsPlayed filter can let a second folder
+      // through, so the joined row showed that series twice.
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            parentId,
+            recursive: true,
+            includeItemTypes: TITLE_TYPES,
+            sortBy: 'IsPlayed,Random',
+            sortOrder: 'Ascending',
+            limit: ROW_LIMIT,
+            fields: CARD_FIELDS,
+          },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
+  /** The collections (box sets) holding an item. Servers before Jellyfin 10.12 lack this and answer 404. */
+  collections: (itemId: string) =>
+    queryOptions({
+      queryKey: ['collections', itemId],
+      retry: false,
+      queryFn: ({ signal }) => api(`Items/${itemId}/Collections`, itemList, { query: { userId: userId() }, signal }),
+      select: ({ Items }) => Items,
+    }),
+
+  /** A collection's titles in release order. */
+  collection: (collectionId: string) =>
+    queryOptions({
+      queryKey: ['collection', collectionId],
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: { userId: userId(), parentId: collectionId, sortBy: 'PremiereDate,ProductionYear,SortName', sortOrder: 'Ascending', fields: CARD_FIELDS },
+          signal,
+        }),
+      select: ({ Items }) => Items,
     }),
 
   item: (id: string) =>
@@ -204,10 +256,43 @@ export function setPlayed(itemId: string, played: boolean) {
 }
 
 /** The first key part of every query above whose items carry watched state or resume points. */
-const PLAYED_STATE_KEYS = new Set<unknown>(['resume', 'nextUp', 'latest', 'item', 'seasons', 'episodes', 'adjacent', 'library', 'search', 'favorites']);
+const PLAYED_STATE_KEYS = new Set<unknown>([
+  'resume',
+  'nextUp',
+  'latest',
+  'item',
+  'seasons',
+  'episodes',
+  'adjacent',
+  'library',
+  'search',
+  'favorites',
+  'collection',
+]);
 
 /** Matches the queries to refetch once an item's watched state changes. */
 export const carriesPlayedState = ({ queryKey }: { queryKey: QueryKey }) => PLAYED_STATE_KEYS.has(queryKey[0]);
+
+/** Queries a refresh leaves alone: a stream in use, and the random picks kept for the session. */
+const KEPT_KEYS = new Set<unknown>(['stream', 'suggestions']);
+
+/** Matches every query worth refreshing once playback stops. */
+export const refreshedAfterPlayback = ({ queryKey }: { queryKey: QueryKey }) => !KEPT_KEYS.has(queryKey[0]);
+
+/** When something last arrived: a series' newest episode rather than the series itself. */
+const addedAt = ({ DateLastMediaAdded, DateCreated }: BaseItem) => Date.parse(DateLastMediaAdded ?? DateCreated ?? '') || 0;
+
+/**
+ * Several libraries' newest additions as one list, newest first. Each list is already in that order,
+ * so items without a date keep their place relative to the rest of their own library.
+ */
+export function newestFirst(lists: (BaseItem[] | undefined)[], limit = MIXED_ROW_LIMIT) {
+  return lists
+    .flatMap((list = []) => list.map((item, rank) => ({ item, rank, at: addedAt(item) })))
+    .sort((a, b) => b.at - a.at || a.rank - b.rank)
+    .slice(0, limit)
+    .map(({ item }) => item);
+}
 
 /** Adds an item to, or removes it from, the user's favorites. */
 export function setFavorite(itemId: string, favorite: boolean) {
