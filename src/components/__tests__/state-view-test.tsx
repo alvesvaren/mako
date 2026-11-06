@@ -1,49 +1,45 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
-import { useNetworkState } from 'expo-network';
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stringsFor } from '@/i18n';
 import { HttpError } from '@/lib/jellyfin/api';
+import { native } from '@test/native';
 
 import { ErrorState } from '../state-view';
 
-jest.mock('expo-network', () => ({
-  useNetworkState: jest.fn(),
-  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
-  getNetworkStateAsync: jest.fn(async () => ({ isConnected: true })),
-}));
-
-const network = jest.mocked(useNetworkState);
-const setConnected = (isConnected: boolean | undefined) => network.mockReturnValue({ isConnected } as ReturnType<typeof useNetworkState>);
 const en = stringsFor('en');
 
 describe('ErrorState', () => {
-  beforeEach(() => setConnected(true));
+  beforeEach(() => {
+    native().connected = true;
+  });
 
-  it('offers a retry for a server error and calls it', async () => {
-    const retry = jest.fn();
-    await render(<ErrorState error={new HttpError(502, 'bad gateway')} onRetry={retry} server="https://jf.example.com:8096" />);
+  it('offers a retry for a server error and calls it', () => {
+    const retry = vi.fn();
+    render(<ErrorState error={new HttpError(502, 'bad gateway')} onRetry={retry} server="https://jf.example.com:8096" />);
     expect(screen.getByText(en.states.unreachableTitle)).toBeTruthy();
     expect(screen.getByText(en.states.unreachableMessage('jf.example.com'))).toBeTruthy();
-    await fireEvent.press(screen.getByText(en.common.retry));
+    fireEvent.click(screen.getByText(en.common.retry));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('says offline instead of the server error while the network is down, and hides retry', async () => {
-    setConnected(false);
-    await render(<ErrorState error={new HttpError(502, 'bad gateway')} onRetry={jest.fn()} />);
+  it('says offline instead of the server error while the network is down, and hides retry', () => {
+    native().connected = false;
+    render(<ErrorState error={new HttpError(502, 'bad gateway')} onRetry={vi.fn()} />);
     expect(screen.getByText(en.states.offlineTitle)).toBeTruthy();
     expect(screen.queryByText(en.states.unreachableTitle)).toBeNull();
     expect(screen.queryByText(en.common.retry)).toBeNull();
   });
 
-  it('does not call an unknown network state offline', async () => {
-    setConnected(undefined);
-    await render(<ErrorState error={new HttpError(500, 'boom')} onRetry={jest.fn()} />);
+  it('does not call an unknown network state offline', () => {
+    native().connected = undefined;
+    render(<ErrorState error={new HttpError(500, 'boom')} onRetry={vi.fn()} />);
     expect(screen.getByText(en.common.retry)).toBeTruthy();
   });
 
-  it('shows the message of an unexpected error', async () => {
-    await render(<ErrorState error={new Error('Something broke')} />);
+  it('shows the message of an unexpected error', () => {
+    render(<ErrorState error={new Error('Something broke')} />);
     expect(screen.getByText(en.states.genericTitle)).toBeTruthy();
     expect(screen.getByText('Something broke')).toBeTruthy();
     expect(screen.queryByText(en.common.retry)).toBeNull();

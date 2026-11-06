@@ -1,26 +1,21 @@
-import { render, screen } from '@testing-library/react-native';
-import { useNetworkState } from 'expo-network';
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import { Text } from 'react-native';
 
 import { stringsFor } from '@/i18n';
 import { HttpError } from '@/lib/jellyfin/api';
+import { native } from '@test/native';
 
 import { LoadFallback, loadState, type LoadState } from '../query-state';
 
-jest.mock('expo-network', () => ({
-  useNetworkState: jest.fn(),
-  addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
-  getNetworkStateAsync: jest.fn(async () => ({ isConnected: true })),
-}));
-
-const network = jest.mocked(useNetworkState);
 const en = stringsFor('en');
 
 type Query = Parameters<typeof loadState>[0][number];
 
 /** A query in one of React Query's states: `status` from the data, `fetchStatus` from the fetch. */
 function query(fetchStatus: Query['fetchStatus'], error?: unknown): Query {
-  return { isError: error !== undefined, error: error ?? null, fetchStatus, refetch: jest.fn() };
+  return { isError: error !== undefined, error: error ?? null, fetchStatus, refetch: vi.fn() };
 }
 
 const idle = () => query('idle');
@@ -96,7 +91,9 @@ describe('loadState', () => {
 });
 
 describe('LoadFallback', () => {
-  beforeEach(() => network.mockReturnValue({ isConnected: true } as ReturnType<typeof useNetworkState>));
+  beforeEach(() => {
+    native().connected = true;
+  });
 
   const empty = <Text>Nothing here</Text>;
   const show = (state: LoadState) => render(<LoadFallback state={state} empty={empty} />);
@@ -114,27 +111,27 @@ describe('LoadFallback', () => {
       .map(([kind]) => kind);
   }
 
-  it('renders nothing for content', async () => {
-    await show({ kind: 'content' });
+  it('renders nothing for content', () => {
+    const { container } = show({ kind: 'content' });
     expect(shown()).toEqual([]);
-    expect(screen.toJSON()).toBeNull();
+    expect(container.innerHTML).toBe('');
   });
 
-  it.each(['loading', 'offline', 'empty'] as const)('renders only the %s view', async (kind) => {
-    await show({ kind });
+  it.each(['loading', 'offline', 'empty'] as const)('renders only the %s view', (kind) => {
+    show({ kind });
     expect(shown()).toEqual([kind]);
   });
 
-  it('renders only the error view, with a retry', async () => {
-    const retry = jest.fn();
-    await show({ kind: 'error', error: new HttpError(503, 'down'), retry });
+  it('renders only the error view, with a retry', () => {
+    const retry = vi.fn();
+    show({ kind: 'error', error: new HttpError(503, 'down'), retry });
     expect(shown()).toEqual(['error']);
     expect(screen.getByText(en.common.retry)).toBeTruthy();
   });
 
-  it('turns an error into the offline view when the network drops, without a retry', async () => {
-    network.mockReturnValue({ isConnected: false } as ReturnType<typeof useNetworkState>);
-    await show({ kind: 'error', error: new HttpError(503, 'down'), retry: jest.fn() });
+  it('turns an error into the offline view when the network drops, without a retry', () => {
+    native().connected = false;
+    show({ kind: 'error', error: new HttpError(503, 'down'), retry: vi.fn() });
     expect(shown()).toEqual(['offline']);
     expect(screen.queryByText(en.common.retry)).toBeNull();
   });

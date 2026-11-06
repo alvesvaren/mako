@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import qrcode from 'qrcode-generator';
 
 import { ALIGNMENT_SIZE, FINDER_SIZE, qrLayout } from '@/lib/qr';

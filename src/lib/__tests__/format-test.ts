@@ -1,17 +1,17 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { native } from '@test/native';
+
 import { formatBitrate, formatBytes, formatClock, formatRate, plainText } from '@/lib/format';
 import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 
 type Format = typeof import('@/lib/format');
 
 /** Loads `format` as on a device set to `languageTag`, independent of the machine running the tests. */
-function formatIn(languageTag: string): Format {
-  let format: Format | undefined;
-  jest.isolateModules(() => {
-    jest.doMock('expo-localization', () => ({ getLocales: () => [{ languageTag, languageCode: languageTag.slice(0, 2) }] }));
-    format = require('@/lib/format') as Format;
-  });
-  if (!format) throw new Error('format did not load');
-  return format;
+async function formatIn(languageTag: string): Promise<Format> {
+  native().locale = languageTag;
+  vi.resetModules();
+  return import('@/lib/format');
 }
 
 /** Intl separates thousands with a no-break space in Swedish; compare with plain spaces. */
@@ -40,8 +40,8 @@ describe('formatClock', () => {
 describe.each([
   ['en-US', '7.4', '7.0', '10.0'],
   ['sv-SE', '7,4', '7,0', '10,0'],
-])('in %s', (languageTag, rating, whole, ten) => {
-  const format = formatIn(languageTag);
+])('in %s', async (languageTag, rating, whole, ten) => {
+  const format = await formatIn(languageTag);
 
   it('formats a rating with one decimal', () => {
     expect(format.formatRating(7.43)).toBe(rating);

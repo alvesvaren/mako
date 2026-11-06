@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { pickLanguage, stringsFor } from '@/i18n';
 
 describe('pickLanguage', () => {

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { stringsFor } from '@/i18n';
 
 /** Sample arguments by parameter name, optional values left out too. A new parameter name needs a sample here. */

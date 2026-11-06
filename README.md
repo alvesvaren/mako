@@ -102,6 +102,26 @@ pnpm typecheck
 pnpm test
 ```
 
+### Run against a mock server
+
+`scripts/mock-jellyfin/` is a fake Jellyfin server with a made-up library and watch history: movies, two collections, series under way, and home videos. Use it to try UI changes in an emulator without a real server or the TV.
+
+```bash
+pnpm mock-server
+```
+
+In the app, sign in with `10.0.2.2:8096` from the Android emulator, or the computer's LAN address from a device. Quick Connect approves itself after 4 seconds (`MOCK_APPROVE_MS`), or at once from `http://localhost:8096/mock/approve`. Every title plays the same video: the file in `MOCK_VIDEO`, or else a 10-minute test pattern that the server makes with ffmpeg on first use. Artwork is generated SVG.
+
+### Tests
+
+The tests run on Vitest. Most of them are integration tests that run Mako's own queries, and whole screens, against the same mock Jellyfin server behind [MSW](https://mswjs.io). Only the network and Expo's native modules are faked:
+
+- `test/jellyfin.ts` puts the mock server behind MSW, with a fresh library and a signed-in user for each test.
+- `test/setup.ts` stubs the native modules, backed by state in `test/native.ts` (storage, language, network, route params).
+- Screens render through react-native-web in jsdom. `test/react-native.ts` adds the TV APIs that react-native-web lacks. Rows are found by `role="heading"` and cards by name, the same semantics TalkBack reads.
+
+Expo officially supports only Jest. Vitest works here because nothing under test needs a real native module.
+
 ### Test playback on a release build
 
 Fast refresh remounts the player and can leave a stale ExoPlayer behind. Force-stop the app before you judge playback. To see real-world speed, install a release build. It is signed with the debug key and runs without Metro.

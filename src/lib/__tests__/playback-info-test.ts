@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { stringsFor } from '@/i18n';
 import type { MediaSource, MediaStream, TranscodingInfo } from '@/lib/jellyfin/playback';
 import {

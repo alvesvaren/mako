@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { HttpError } from '@/lib/jellyfin/api';
 import { classifyError, describeProblem } from '@/lib/errors';
 

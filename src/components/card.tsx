@@ -46,6 +46,9 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
           }}
           onBlur={onBlur}
           hasTVPreferredFocus={hasTVPreferredFocus}
+          role="button"
+          aria-label={title ?? undefined}
+          aria-selected={selected}
           style={[styles.frame, size, selected && styles.selected, focused && styles.focused]}
         >
           {imageUri ? (

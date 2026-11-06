@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { authorization, buildUrl, episodeLabel, resumeSeconds, TICKS_PER_SECOND, type BaseItem } from '@/lib/jellyfin/api';
 import { quickConnectUrl } from '@/lib/jellyfin/auth';
 import { libraryQueries } from '@/lib/jellyfin/library';
