@@ -106,17 +106,24 @@ export const libraryQueries = {
     queryOptions({
       queryKey: ['suggestions', parentId],
       staleTime: Infinity,
-      queryFn: async ({ signal }) => {
-        const pick = (filters: string, limit: number) =>
-          api('Items', itemList, {
-            query: { userId: userId(), parentId, recursive: true, includeItemTypes: TITLE_TYPES, filters, sortBy: 'Random', limit, fields: CARD_FIELDS },
-            signal,
-          });
-        const unplayed = await pick('IsUnplayed', ROW_LIMIT);
-        if (unplayed.Items.length >= ROW_LIMIT) return unplayed.Items;
-        const played = await pick('IsPlayed', ROW_LIMIT - unplayed.Items.length);
-        return [...unplayed.Items, ...played.Items];
-      },
+      // One query sorted by watched state, not an unwatched and a watched query joined: Jellyfin merges a
+      // series split over several folders in the first two, but the IsPlayed filter can let a second folder
+      // through, so the joined row showed that series twice.
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            parentId,
+            recursive: true,
+            includeItemTypes: TITLE_TYPES,
+            sortBy: 'IsPlayed,Random',
+            sortOrder: 'Ascending',
+            limit: ROW_LIMIT,
+            fields: CARD_FIELDS,
+          },
+          signal,
+        }),
+      select: ({ Items }) => Items,
     }),
 
   /** The collections (box sets) holding an item. Servers before Jellyfin 10.12 lack this and answer 404. */

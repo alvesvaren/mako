@@ -50,6 +50,24 @@ describe('home rows', () => {
     expect(suggested).toHaveLength(3);
   });
 
+  it('suggests a series split over two folders once', async () => {
+    // Jellyfin merges the folders when it lists titles, but its watched filter lets the second folder's item through too.
+    server.network.use(
+      http.get(`${SERVER}/Items`, async ({ request }) => {
+        const url = new URL(request.url);
+        const response = await server.mock.handle(request);
+        if (!url.searchParams.get('filters')?.includes('IsPlayed')) return response;
+        url.searchParams.set('filters', 'IsUnplayed');
+        const { Items: unwatched } = await (await server.mock.handle(new Request(url, request))).json();
+        const body = await response.json();
+        return HttpResponse.json({ ...body, Items: [...body.Items, { ...unwatched[0], Id: 'second-folder' }] });
+      }),
+    );
+    const suggested = await fetchQuery(libraryQueries.suggestions(view('Serier')));
+    expect(suggested).toHaveLength(5);
+    expect(new Set(names(suggested)).size).toBe(5);
+  });
+
   it('still fills the suggestions when everything is watched', async () => {
     for (const name of ['Midsommar på landet', 'Skidresan', 'Bröllopet']) await setPlayed(server.find(name).Id, true);
     expect(await fetchQuery(libraryQueries.suggestions(view('Hemvideor')))).toHaveLength(3);

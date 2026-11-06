@@ -120,13 +120,14 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     DateCreated: (a, b) => a.DateCreated.localeCompare(b.DateCreated),
     ProductionYear: (a, b) => (a.ProductionYear ?? 0) - (b.ProductionYear ?? 0),
     PremiereDate: (a, b) => (a.PremiereDate ?? '').localeCompare(b.PremiereDate ?? ''),
+    IsPlayed: (a, b) => Number(isPlayed(a)) - Number(isPlayed(b)),
   };
 
   function sort(items: Entry[], query: URLSearchParams) {
     const keys = list(query.get('sortBy'));
-    if (keys.includes('Random')) return shuffle(items);
     const orders = list(query.get('sortOrder'));
-    return [...items].sort((a, b) => {
+    // Random starts from a shuffle; the other keys then sort it, and the sort is stable, so ties stay shuffled.
+    return (keys.includes('Random') ? shuffle(items) : [...items]).sort((a, b) => {
       for (const [index, key] of keys.entries()) {
         const direction = (orders[index] ?? orders[0]) === 'Descending' ? -1 : 1;
         const result = (SORTERS[key]?.(a, b) ?? 0) * direction;
