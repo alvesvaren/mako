@@ -52,7 +52,7 @@ export const libraryQueries = {
       queryKey: ['resume'],
       queryFn: ({ signal }) =>
         api('UserItems/Resume', itemList, {
-          query: { userId: userId(), limit: ROW_LIMIT, mediaTypes: 'Video', fields: CARD_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb' },
+          query: { userId: userId(), limit: ROW_LIMIT, mediaTypes: 'Video', fields: CARD_FIELDS, enableImageTypes: 'Primary,Backdrop,Thumb,Logo' },
           signal,
         }),
       select: ({ Items }) => Items,

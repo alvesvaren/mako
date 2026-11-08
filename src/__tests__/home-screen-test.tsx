@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { router } from 'expo-router';
-import { describe, expect, it } from 'vitest';
+import { createVideoPlayer } from 'expo-video';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Home from '@/app/index';
 import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 import { setPlayed } from '@/lib/jellyfin/library';
+import { discardWarm } from '@/lib/player';
 import { useMockJellyfin } from '@test/jellyfin';
 import { cardIn, cardsIn, renderScreen, rowTitles } from '@test/render';
 
@@ -59,5 +61,37 @@ describe('home', () => {
     await screen.findByRole('heading', { name: 'Recently added' });
     fireEvent.click(cardIn('Recently added', 'Glaciärens hjärta'));
     expect(router.push).toHaveBeenCalledWith({ pathname: '/item/[id]', params: { id: server.find('Glaciärens hjärta').Id } });
+  });
+});
+
+describe('preloading continue watching', () => {
+  const players = vi.mocked(createVideoPlayer);
+  beforeEach(() => players.mockClear());
+  afterEach(() => discardWarm());
+
+  const renderRow = async () => {
+    renderScreen(<Home />);
+    await screen.findByRole('heading', { name: 'Continue watching' });
+  };
+
+  it('opens the stream of the card focus rests on, and releases it when focus leaves', async () => {
+    await renderRow();
+    const card = cardIn('Continue watching', 'Orbital');
+    fireEvent.focus(card);
+    await waitFor(() => expect(players).toHaveBeenCalledTimes(1));
+    expect(players.mock.calls[0][0]).toMatchObject({ uri: expect.stringContaining(server.find('Orbital').Id) });
+
+    fireEvent.blur(card);
+    await waitFor(() => expect(players.mock.results[0].value.release).toHaveBeenCalled());
+  });
+
+  it('opens nothing for the cards passed while the arrow is held', async () => {
+    await renderRow();
+    const passed = cardIn('Continue watching', 'Glaciärens hjärta');
+    fireEvent.focus(passed);
+    fireEvent.blur(passed);
+    fireEvent.focus(cardIn('Continue watching', 'Orbital'));
+    await waitFor(() => expect(players).toHaveBeenCalledTimes(1));
+    expect(players.mock.calls[0][0]).toMatchObject({ uri: expect.stringContaining(server.find('Orbital').Id) });
   });
 });

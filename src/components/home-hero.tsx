@@ -1,6 +1,5 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { t } from '@/i18n';
@@ -12,43 +11,32 @@ import { colors, space, type } from '@/theme';
 import { ProgressBar } from './card';
 import { ItemMeta } from './item-meta';
 
-/** The backdrop covers the top right of the screen, three quarters of its width, at 16:9. */
-const BACKDROP = { width: 720, height: 405 };
+/** The size of the screen in dp, as on the details page, so the two share a cached image. */
+const BACKDROP = { width: 960, height: 540 };
 const LOGO = { width: 260, height: 72 };
-/**
- * The backdrop follows focus only once it rests on a card. Holding the remote's arrow moves focus every
- * ~100 ms, and loading and fading a backdrop for each card passed would stutter the row on the TV.
- */
-const BACKDROP_DELAY_MS = 250;
 const CROSSFADE_MS = 400;
-/** Fixed, so the rows below stay put as titles with longer overviews or no logo take focus. */
-const INFO_HEIGHT = 168;
+/** Fixed, so the rows below stay put as titles with longer overviews or no logo take focus. Fits the tallest case at the overview's line counts. */
+const INFO_HEIGHT = 176;
 /** The background colour at an opacity, for scrims that fade the backdrop into it. */
 const bg = (opacity: number) => `${colors.bg}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
 
-function useSettled<T>(value: T, delay: number) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
-
 /**
- * The focused title's backdrop behind the top of home. It fades into the background on the left, under
- * the title's details, and at the bottom, under the rows. It crossfades when focus settles on another title.
+ * The focused title's backdrop, from top to bottom over the right of home. It fades into the background
+ * on the left, under the title's details, and darkens towards the bottom, under the rows. It crossfades
+ * when `item` changes.
+ *
+ * The image and scrims cover only the area where they show: on the TV, each frame's cost follows that
+ * area, and across the full width holding an arrow stutters badly.
  */
 export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
-  const settled = useSettled(item, BACKDROP_DELAY_MS);
-  const uri = settled && backdropUrl(settled, BACKDROP);
+  const uri = item && backdropUrl(item, BACKDROP);
 
   return (
-    <View style={styles.backdrop} pointerEvents="none" renderToHardwareTextureAndroid>
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {uri ? (
         <Image
           source={uri}
-          style={StyleSheet.absoluteFill}
+          style={styles.image}
           contentFit="cover"
           cachePolicy="memory-disk"
           transition={{ duration: CROSSFADE_MS, effect: 'cross-dissolve' }}
@@ -56,12 +44,12 @@ export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
       ) : null}
       <LinearGradient
         colors={[bg(1), bg(0.6), bg(0)]}
-        locations={[0, 0.35, 0.7]}
+        locations={[0, 0.45, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={StyleSheet.absoluteFill}
+        style={styles.scrimLeft}
       />
-      <LinearGradient colors={[bg(0), bg(1)]} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={[bg(0), bg(0.65), bg(0.9)]} locations={[0, 0.45, 1]} style={styles.scrimBottom} />
     </View>
   );
 }
@@ -80,17 +68,19 @@ export function HeroInfo({ item }: { item: BaseItem }) {
   const name = (isEpisode ? item.SeriesName : item.Name) ?? item.Name ?? t.item.untitled;
   const logo = logoUrl(item, LOGO);
   const resume = remaining(item);
-  const overviewLines = resume || isEpisode ? 2 : 3;
+  const overviewLines = 3 - Number(isEpisode) - Number(Boolean(resume));
 
   return (
     <View style={styles.info}>
-      {logo ? (
-        <Image source={logo} style={LOGO} contentFit="contain" contentPosition="left" accessibilityLabel={name} />
-      ) : (
-        <Text style={type.hero} numberOfLines={1}>
-          {name}
-        </Text>
-      )}
+      <View style={styles.title}>
+        {logo ? (
+          <Image source={logo} style={LOGO} contentFit="contain" contentPosition="left bottom" accessibilityLabel={name} />
+        ) : (
+          <Text style={type.hero} numberOfLines={1}>
+            {name}
+          </Text>
+        )}
+      </View>
       {isEpisode && item.Name ? (
         <Text style={styles.episode} numberOfLines={1}>
           {item.Name}
@@ -113,8 +103,13 @@ export function HeroInfo({ item }: { item: BaseItem }) {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { position: 'absolute', top: 0, right: 0, width: '75%', aspectRatio: 16 / 9 },
-  info: { height: INFO_HEIGHT, maxWidth: 480, paddingHorizontal: space.gutter, gap: space.sm, justifyContent: 'flex-end', overflow: 'hidden' },
+  image: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '75%' },
+  // Fully opaque at the image's left edge, which it hides.
+  scrimLeft: { position: 'absolute', top: 0, bottom: 0, left: '25%', width: '55%' },
+  scrimBottom: { position: 'absolute', left: 0, right: 0, top: '35%', bottom: 0 },
+  info: { height: INFO_HEIGHT, maxWidth: 480, paddingHorizontal: space.gutter, gap: space.sm, overflow: 'hidden' },
+  // A slot of one height, so what follows starts at the same place whatever the logo's shape.
+  title: { height: LOGO.height, justifyContent: 'flex-end' },
   episode: { ...type.section, color: colors.text },
   resume: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   progress: { width: 120 },

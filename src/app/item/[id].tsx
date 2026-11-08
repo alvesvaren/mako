@@ -16,13 +16,12 @@ import { RequestSeasonsButton } from '@/components/request-seasons-button';
 import { CardRow, Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { usePlayedToggle } from '@/hooks/played';
+import { useWarmPlayback } from '@/hooks/warm-playback';
 import { t } from '@/i18n';
 import { formatClock, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { backdropUrl, landscapeUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
-import { playbackQueries } from '@/lib/jellyfin/playback';
-import { discardWarm, warmUp } from '@/lib/player';
 import { formatAirDay, nextEpisode, sameSeasons, seerrQueries, unlistedSeasons, type PendingEpisode } from '@/lib/seerr';
 import { playItem } from '@/lib/routes';
 import { getSession } from '@/lib/session';
@@ -31,28 +30,6 @@ import { cardSize, colors, motion, space, type } from '@/theme';
 const BACKDROP = { width: 960, height: 540 };
 const LOGO = { width: 280, height: 90 };
 const TOP = space.xl * 2;
-/** Only preload once the user lingers, so quickly browsing past items starts no streams. */
-const WARM_DELAY_MS = 500;
-
-/**
- * Negotiates and preloads the stream for the likely next press while the user reads, so pressing
- * play only has to start a player that is already buffered.
- *
- * Paused while `active` is false: opening a stream makes ExoPlayer download, demux and hand embedded
- * fonts to libass, which on the TV's weak CPU stutters any list being scrolled at the same time.
- */
-function useWarmPlayback(item: BaseItem | null | undefined, active: boolean) {
-  const start = item ? resumeSeconds(item) : 0;
-  const { data: stream } = useQuery({ ...playbackQueries.stream(item?.Id ?? '', start), enabled: Boolean(item) });
-  useEffect(() => {
-    if (!stream || !active) return;
-    const timer = setTimeout(() => warmUp(stream, start), WARM_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      discardWarm(stream);
-    };
-  }, [stream, start, active]);
-}
 
 export default function ItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -202,7 +179,7 @@ type ActionsProps = {
 };
 
 function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps & { item: BaseItem }) {
-  useWarmPlayback(item, warm);
+  useWarmPlayback(item, { active: warm });
   const position = resumeSeconds(item);
   return (
     <View style={styles.actions}>
@@ -223,7 +200,7 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
 
 function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsProps & { series: BaseItem }) {
   const { data: next } = useQuery(libraryQueries.seriesNextUp(series.Id));
-  useWarmPlayback(next, warm);
+  useWarmPlayback(next, { active: warm });
   const label = next && episodeLabel(next);
   return (
     <View style={styles.actions}>

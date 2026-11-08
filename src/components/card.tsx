@@ -27,6 +27,7 @@ export type CardProps = {
   /** Holding OK on the remote. */
   onLongPress?: () => void;
   onFocus?: () => void;
+  onBlur?: () => void;
   hasTVPreferredFocus?: boolean;
   /** Where the focused card lands inside its scroll view (TV snap scrolling). */
   snapOffset?: number;
@@ -41,8 +42,8 @@ export function ProgressBar({ progress, style }: { progress: number; style?: Sty
   );
 }
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, untitled, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
-  const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, untitled, onPress, onLongPress, onFocus, onBlur, hasTVPreferredFocus, snapOffset }: CardProps) {
+  const { focused, scale, onFocus: focusScale, onBlur: blurScale } = useFocusScale();
   const size = cardSize[variant];
 
   return (
@@ -55,7 +56,10 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
             focusScale();
             onFocus?.();
           }}
-          onBlur={onBlur}
+          onBlur={() => {
+            blurScale();
+            onBlur?.();
+          }}
           hasTVPreferredFocus={hasTVPreferredFocus}
           role="button"
           aria-label={title ?? undefined}

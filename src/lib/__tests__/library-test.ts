@@ -20,6 +20,12 @@ describe('home rows', () => {
     expect(names(await fetchQuery(libraryQueries.resume()))).toEqual(['Glaciärens hjärta', 'Orbital', 'Kapitel 4', 'Saltvind']);
   });
 
+  it('brings logos for titles in progress, for the hero on home', async () => {
+    const resume = await fetchQuery(libraryQueries.resume());
+    expect(resume.find(({ Type }) => Type === 'Movie')?.ImageTags?.Logo).toMatch(/^l-/);
+    expect(resume.find(({ Type }) => Type === 'Episode')?.ParentLogoImageTag).toMatch(/^l-/);
+  });
+
   it('offers the next episode of series under way, leaving out ones already started', async () => {
     const next = await fetchQuery(libraryQueries.nextUp());
     expect(next.map(({ SeriesName, ParentIndexNumber, IndexNumber }) => `${SeriesName} S${ParentIndexNumber}E${IndexNumber}`)).toEqual(['De tysta vågorna S2E8']);

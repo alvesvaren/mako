@@ -15,6 +15,8 @@ type Props = {
   onLongPress?: (item: BaseItem) => void;
   /** A card in the row took focus. */
   onFocus?: (item: BaseItem) => void;
+  /** A card in the row lost focus. */
+  onBlur?: (item: BaseItem) => void;
   autoFocus?: boolean;
   /** Where this row lands when one of its cards takes focus. */
   snapOffset?: number;
@@ -30,7 +32,7 @@ type Props = {
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, autoFocus, snapOffset, initialIndex, selectedId, withinSeries, untitled }: Props) {
+export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, onBlur, autoFocus, snapOffset, initialIndex, selectedId, withinSeries, untitled }: Props) {
   return (
     <CardRow
       title={title}
@@ -47,6 +49,7 @@ export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus
           // Only when handled: with a handler, holding OK no longer counts as a press.
           onLongPress={onLongPress && (() => onLongPress(item))}
           onFocus={onFocus && (() => onFocus(item))}
+          onBlur={onBlur && (() => onBlur(item))}
           hasTVPreferredFocus={autoFocus && index === 0}
           snapOffset={space.gutter}
           selected={item.Id === selectedId}

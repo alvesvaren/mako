@@ -57,7 +57,7 @@ vi.mock('expo', () => ({
 
 vi.mock('expo-video', () => ({
   VideoView: () => null,
-  createVideoPlayer: () => ({ play: () => {}, pause: () => {}, release: () => {}, replace: () => {} }),
+  createVideoPlayer: vi.fn(() => ({ play: () => {}, pause: () => {}, release: vi.fn(), replace: () => {} })),
 }));
 
 /** Navigation records where the app went; `routeParams` stands in for the current route's search params. */
