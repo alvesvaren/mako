@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useFocusScale } from '@/hooks/motion';
 import { cardSize, colors, radius, space, type } from '@/theme';
@@ -21,6 +21,8 @@ export type CardProps = {
   selected?: boolean;
   /** Not in the library yet, such as a requested title: faded artwork and title. */
   pending?: boolean;
+  /** Artwork only: the title still names the card to screen readers and stands in for missing artwork. */
+  untitled?: boolean;
   onPress: () => void;
   /** Holding OK on the remote. */
   onLongPress?: () => void;
@@ -30,7 +32,16 @@ export type CardProps = {
   snapOffset?: number;
 };
 
-export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
+/** How far into a title the user is, 0–100, as a thin bar. */
+export function ProgressBar({ progress, style }: { progress: number; style?: StyleProp<ViewStyle> }) {
+  return (
+    <View style={[styles.track, style]}>
+      <View style={[styles.fill, { width: `${progress}%` }]} />
+    </View>
+  );
+}
+
+export function Card({ id, variant, imageUri, title, subtitle, progress = 0, watched, unwatched, badge, selected, pending, untitled, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset }: CardProps) {
   const { focused, scale, onFocus: focusScale, onBlur } = useFocusScale();
   const size = cardSize[variant];
 
@@ -58,11 +69,7 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
               {title}
             </Text>
           )}
-          {progress > 0 && progress < 100 ? (
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${progress}%` }]} />
-            </View>
-          ) : null}
+          {progress > 0 && progress < 100 ? <ProgressBar progress={progress} style={styles.progress} /> : null}
           {watched ? (
             <Ionicons name="checkmark-circle" size={16} color={colors.accent} style={styles.watched} />
           ) : unwatched ? (
@@ -77,14 +84,18 @@ export function Card({ id, variant, imageUri, title, subtitle, progress = 0, wat
           ) : null}
         </Pressable>
       </Animated.View>
-      <Text style={[type.caption, styles.title, pending && styles.titlePending, selected && styles.titleSelected, focused && styles.titleFocused]} numberOfLines={1}>
-        {title}
-      </Text>
-      {subtitle ? (
-        <Text style={[type.caption, styles.subtitle]} numberOfLines={1}>
-          {subtitle}
-        </Text>
-      ) : null}
+      {untitled ? null : (
+        <>
+          <Text style={[type.caption, styles.title, pending && styles.titlePending, selected && styles.titleSelected, focused && styles.titleFocused]} numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={[type.caption, styles.subtitle]} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -102,7 +113,8 @@ const styles = StyleSheet.create({
   focused: { borderColor: colors.focusRing },
   pendingImage: { opacity: 0.35 },
   fallback: { padding: space.sm, textAlign: 'center' },
-  track: { position: 'absolute', left: 6, right: 6, bottom: 6, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
+  progress: { position: 'absolute', left: 6, right: 6, bottom: 6 },
+  track: { height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' },
   fill: { height: 3, borderRadius: 2, backgroundColor: colors.accent },
   watched: { position: 'absolute', top: 5, right: 5 },
   count: {

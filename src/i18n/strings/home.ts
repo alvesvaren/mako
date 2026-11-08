@@ -5,7 +5,6 @@ export const home = defineStrings({
   en: {
     homeTab: 'Home',
     continueWatching: 'Continue watching',
-    nextUp: 'Next up',
     favorites: 'Favorites',
     recentlyAdded: 'Recently added',
     emptyTitle: 'Nothing here yet',
@@ -34,7 +33,6 @@ export const home = defineStrings({
   sv: {
     homeTab: 'Hem',
     continueWatching: 'Fortsätt titta',
-    nextUp: 'Nästa avsnitt',
     favorites: 'Favoriter',
     recentlyAdded: 'Nyligen tillagt',
     emptyTitle: 'Inget här än',

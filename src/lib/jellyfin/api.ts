@@ -83,6 +83,8 @@ const userData = z.object({
   PlayedPercentage: z.number().nullish(),
   Played: z.boolean().nullish(),
   IsFavorite: z.boolean().nullish(),
+  /** When the user last played the item, or finished it. */
+  LastPlayedDate: z.string().nullish(),
   UnplayedItemCount: z.number().nullish(),
 });
 

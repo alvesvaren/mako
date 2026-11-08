@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { describe, expect, it } from 'vitest';
 
 import Home from '@/app/index';
+import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 import { setPlayed } from '@/lib/jellyfin/library';
 import { useMockJellyfin } from '@test/jellyfin';
 import { cardIn, cardsIn, renderScreen, rowTitles } from '@test/render';
@@ -14,7 +15,13 @@ const server = useMockJellyfin();
 describe('home', () => {
   it('shows what is under way first, then one recently added row, then a row per library', async () => {
     renderScreen(<Home />);
-    expect(await rowTitles('Hemvideor')).toEqual(['Continue watching', 'Next up', 'Favorites', 'Recently added', 'Filmer', 'Serier', 'Hemvideor']);
+    expect(await rowTitles('Hemvideor')).toEqual(['Continue watching', 'Favorites', 'Recently added', 'Filmer', 'Serier', 'Hemvideor']);
+  });
+
+  it('continues titles in progress and next episodes in one row, latest activity first', async () => {
+    renderScreen(<Home />);
+    await screen.findByRole('heading', { name: 'Continue watching' });
+    expect(cardsIn('Continue watching')).toEqual(['Glaciärens hjärta', 'Orbital', 'De tysta vågorna', 'Skuggornas stad', 'Saltvind']);
   });
 
   it('merges every library’s newest additions into one row, newest first', async () => {
@@ -35,6 +42,16 @@ describe('home', () => {
     renderScreen(<Home />);
     await screen.findByRole('heading', { name: 'Hemvideor' });
     expect(cardsIn('Hemvideor').sort()).toEqual(['Bröllopet', 'Midsommar på landet', 'Skidresan']);
+  });
+
+  it('carries on from where the user stopped when a continue watching card is pressed', async () => {
+    renderScreen(<Home />);
+    await screen.findByRole('heading', { name: 'Continue watching' });
+    fireEvent.click(cardIn('Continue watching', 'Orbital'));
+    const { Id, RunTimeTicks = 0 } = server.find('Orbital');
+    // The mock history stopped Orbital 40 % in.
+    const start = String(Math.floor(Math.round(RunTimeTicks * 0.4) / TICKS_PER_SECOND));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/player/[id]', params: { id: Id, start } });
   });
 
   it('opens a title from a row', async () => {

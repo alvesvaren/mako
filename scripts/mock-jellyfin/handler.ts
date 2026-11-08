@@ -75,6 +75,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     }
     const own = userState(entry.Id);
     return {
+      LastPlayedDate: own.lastPlayed ? new Date(own.lastPlayed).toISOString() : undefined,
       Played: own.played,
       PlaybackPositionTicks: own.positionTicks,
       PlayedPercentage: own.positionTicks && entry.RunTimeTicks ? (own.positionTicks / entry.RunTimeTicks) * 100 : undefined,
@@ -121,6 +122,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     ProductionYear: (a, b) => (a.ProductionYear ?? 0) - (b.ProductionYear ?? 0),
     PremiereDate: (a, b) => (a.PremiereDate ?? '').localeCompare(b.PremiereDate ?? ''),
     IsPlayed: (a, b) => Number(isPlayed(a)) - Number(isPlayed(b)),
+    DatePlayed: (a, b) => userState(a.Id).lastPlayed - userState(b.Id).lastPlayed,
   };
 
   function sort(items: Entry[], query: URLSearchParams) {

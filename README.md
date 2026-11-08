@@ -49,7 +49,9 @@ Built with Expo SDK 58 and react-native-tvos 0.88. Playback runs on Media3 throu
 
 ### Browsing
 
-- Home has **Continue watching**, **Next up**, **Favorites**, and **Recently added** from every library in one row. Below that, each library gets a row of titles picked at random, unwatched ones first. The pick stays the same until the app restarts. Each movie and series library also has its own tab.
+- Home shows the focused title large at the top: its backdrop, logo or name, rating, year, runtime, genres, overview and time left. When focus settles on another card, the backdrop crossfades to it. The rows scroll below.
+- Home has **Continue watching**, **Favorites**, and **Recently added** from every library in one row. Below that, each library gets a row of titles picked at random, unwatched ones first. The pick stays the same until the app restarts. Each movie and series library also has its own tab.
+- **Continue watching** holds titles in progress and the next episode of each series under way, one card per series. OK carries on at once, and holding OK opens the title's page. The title with the newest activity comes first. A new episode of a series you had caught up on counts as activity on the day it arrives.
 - A movie's page shows the collections it belongs to, such as *Part of The Lord of the Rings*, with the films in release order. Needs a Jellyfin server new enough to list an item's collections.
 - Sort a library A–Z, by recently added or by release year, or show only unwatched titles. Mako remembers the choice per library.
 - On a series, you pick the season and episode in place on the details page.

@@ -236,7 +236,8 @@ function seedHistory(entries: Map<string, Entry>, state: Map<string, UserState>,
     all
       .filter((entry) => entry.Type === 'Episode' && entry.SeriesName === seriesName)
       .sort((a, b) => (a.ParentIndexNumber ?? 0) - (b.ParentIndexNumber ?? 0) || (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0));
-  let clock = now - 60 * DAY_MS;
+  // The history falls in the last few days, so home ranks it as what the user is watching now.
+  let clock = now - 3 * DAY_MS;
   const set = (entry: Entry | undefined, change: Partial<UserState>) => {
     if (!entry) return;
     clock += 3_600_000;
@@ -255,6 +256,9 @@ function seedHistory(entries: Map<string, Entry>, state: Map<string, UserState>,
   episodesOf('De tysta vågorna').slice(0, 17).forEach((episode) => set(episode, { played: true }));
 
   for (const name of ['Nattfjärilen', 'Kustbevakarna', 'Kustbevakarna 2', 'Höstljus', 'Isbrytaren', 'Papperstranor']) set(byName(name), { played: true });
+  // Saltvind: tried a month ago and left after a few minutes.
+  const sampled = byName('Saltvind');
+  set(sampled, { positionTicks: Math.round((sampled?.RunTimeTicks ?? 0) * 0.07), lastPlayed: now - 30 * DAY_MS });
   halfway(byName('Orbital'));
   halfway(byName('Glaciärens hjärta'));
   for (const name of ['Signal från Vega', 'Skuggornas stad', 'Lyktbärarna', 'Nattfjärilen: Ljusets fälla']) set(byName(name), { favorite: true });

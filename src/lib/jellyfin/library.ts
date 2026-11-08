@@ -13,11 +13,13 @@ const segment = z.object({ Id: z.string(), Type: segmentType.catch('Unknown'), S
 export type SegmentType = z.infer<typeof segmentType>;
 export type Segment = { id: string; type: SegmentType; start: number; end: number };
 
-const CARD_FIELDS = 'Overview,ProviderIds';
+const CARD_FIELDS = 'Overview,Genres,ProviderIds';
 const ROW_LIMIT = 16;
 /** The rows home merges and fills from several libraries hold a little more. */
 const MIXED_ROW_LIMIT = 24;
 const PAGE_SIZE = 60;
+/** Enough watched episodes to date every series of a binge or two. */
+const WATCHED_LIMIT = 100;
 
 const userId = () => requireSession().userId;
 
@@ -56,12 +58,38 @@ export const libraryQueries = {
       select: ({ Items }) => Items,
     }),
 
+  /** The episode after the last one watched in each series under way, leaving out ones in progress. */
   nextUp: () =>
     queryOptions({
       queryKey: ['nextUp'],
       queryFn: ({ signal }) =>
         api('Shows/NextUp', itemList, {
-          query: { userId: userId(), limit: ROW_LIMIT, fields: CARD_FIELDS, enableResumable: false },
+          // When it was added tells a new episode of a series the user had caught up on.
+          query: { userId: userId(), limit: MIXED_ROW_LIMIT, fields: `${CARD_FIELDS},DateCreated`, enableResumable: false },
+          signal,
+        }),
+      select: ({ Items }) => Items,
+    }),
+
+  /**
+   * The episodes watched last, for when each series was last watched: next up has no date of its own.
+   * No artwork or fields, only the dates and series ids.
+   */
+  watchedEpisodes: () =>
+    queryOptions({
+      queryKey: ['watched'],
+      queryFn: ({ signal }) =>
+        api('Items', itemList, {
+          query: {
+            userId: userId(),
+            recursive: true,
+            includeItemTypes: 'Episode',
+            filters: 'IsPlayed',
+            sortBy: 'DatePlayed',
+            sortOrder: 'Descending',
+            limit: WATCHED_LIMIT,
+            enableImages: false,
+          },
           signal,
         }),
       select: ({ Items }) => Items,
@@ -259,6 +287,7 @@ export function setPlayed(itemId: string, played: boolean) {
 const PLAYED_STATE_KEYS = new Set<unknown>([
   'resume',
   'nextUp',
+  'watched',
   'latest',
   'item',
   'seasons',

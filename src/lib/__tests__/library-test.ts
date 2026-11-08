@@ -17,7 +17,7 @@ const view = (name: string) => server.find(name).Id;
 
 describe('home rows', () => {
   it('continues what was last started, newest first', async () => {
-    expect(names(await fetchQuery(libraryQueries.resume()))).toEqual(['Glaciärens hjärta', 'Orbital', 'Kapitel 4']);
+    expect(names(await fetchQuery(libraryQueries.resume()))).toEqual(['Glaciärens hjärta', 'Orbital', 'Kapitel 4', 'Saltvind']);
   });
 
   it('offers the next episode of series under way, leaving out ones already started', async () => {
