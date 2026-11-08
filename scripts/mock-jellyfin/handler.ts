@@ -389,11 +389,28 @@ function image(entry: Entry | undefined, type: string, query: URLSearchParams) {
   const escape = (text: string) => text.replace(/[<>&"]/g, (char) => `&#${char.charCodeAt(0)};`);
   const title = entry.Type === 'Episode' ? `${entry.SeriesName ?? ''} · S${entry.ParentIndexNumber}:E${entry.IndexNumber}` : entry.Name;
   const backdrop = type.toLowerCase() === 'backdrop';
-  const size = Math.round(Math.min(width, height) / (backdrop ? 10 : 7));
+  // Shrunk to fit long titles across the image.
+  const size = Math.round(Math.min(Math.min(width, height) / 7, (width * 1.6) / Math.max(title.length, 1)));
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,42%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360},60%,16%)"/></linearGradient></defs>
 <rect width="100%" height="100%" fill="url(#g)"/>
+${backdrop ? scenery(width, height, hue) : ''}
 ${backdrop ? '' : `<text x="50%" y="${landscape ? '55%' : '80%'}" fill="#fff" font-family="sans-serif" font-weight="700" font-size="${size}" text-anchor="middle">${escape(title)}</text>`}
 </svg>`;
   return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' } });
+}
+
+/** A sun over two mountain ranges, so backdrops look like a scene behind the home screen's hero. */
+function scenery(width: number, height: number, hue: number) {
+  const ridge = (base: number, amplitude: number, phase: number) => {
+    const points = Array.from({ length: 9 }, (_, index) => {
+      const x = (index / 8) * width;
+      const y = height * (base - amplitude * Math.abs(Math.sin(index * 1.3 + phase + hue)));
+      return `${Math.round(x)},${Math.round(y)}`;
+    });
+    return `0,${height} ${points.join(' ')} ${width},${height}`;
+  };
+  return `<circle cx="${Math.round(width * 0.68)}" cy="${Math.round(height * 0.38)}" r="${Math.round(height * 0.16)}" fill="hsl(${(hue + 30) % 360},80%,75%)" opacity="0.85"/>
+<polygon points="${ridge(0.72, 0.28, 0)}" fill="hsl(${(hue + 20) % 360},40%,24%)"/>
+<polygon points="${ridge(0.9, 0.2, 2)}" fill="hsl(${(hue + 40) % 360},45%,12%)"/>`;
 }

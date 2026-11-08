@@ -8,7 +8,8 @@
     "prebuild": "EXPO_TV=1 expo prebuild --clean --platform android",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "mock-server": "node scripts/mock-jellyfin/server.ts"
+    "mock-server": "node scripts/mock-jellyfin/server.ts",
+    "web": "expo start --web"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

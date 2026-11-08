@@ -112,6 +112,17 @@ pnpm mock-server
 
 In the app, sign in with `10.0.2.2:8096` from the Android emulator, or the computer's LAN address from a device. Quick Connect approves itself after 4 seconds (`MOCK_APPROVE_MS`), or at once from `http://localhost:8096/mock/approve`. Every title plays the same video: the file in `MOCK_VIDEO`, or else a 10-minute test pattern that the server makes with ffmpeg on first use. Artwork is generated SVG.
 
+### Preview in a browser
+
+The web build is a layout preview against the mock server, for trying UI changes without an emulator. Run the mock server and Expo's web dev server side by side:
+
+```bash
+pnpm mock-server
+pnpm web
+```
+
+Open `http://localhost:8081` in a window about 960×540, the TV's size in dp, and sign in with `localhost:8096`. The arrow keys move focus like the remote's D-pad, Enter presses and Escape goes back. `web/` stands in for two things the browser lacks: the TV focus APIs, and the secure store, which it keeps in `localStorage`. Videos do not play in the browser.
+
 ### Tests
 
 The tests run on Vitest. Most of them are integration tests that run Mako's own queries, and whole screens, against the same mock Jellyfin server behind [MSW](https://mswjs.io). Only the network and Expo's native modules are faked:
