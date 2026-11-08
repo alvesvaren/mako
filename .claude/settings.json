@@ -1,5 +1,14 @@
 {
+  "extraKnownMarketplaces": {
+    "alve-skills": {
+      "source": {
+        "source": "github",
+        "repo": "alvesvaren/skills"
+      }
+    }
+  },
   "enabledPlugins": {
-    "expo@claude-plugins-official": true
+    "expo@claude-plugins-official": true,
+    "alve-skills@alve-skills": true
   }
 }
