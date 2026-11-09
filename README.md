@@ -169,3 +169,7 @@ adb reverse tcp:8081 tcp:8081
 pnpm start --localhost
 adb shell am start -a android.intent.action.VIEW -d "exp+mako://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" se.alve.mako
 ```
+
+## License
+
+[MIT](LICENSE)
