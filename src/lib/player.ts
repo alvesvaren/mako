@@ -25,6 +25,8 @@ function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
   player.timeUpdateEventInterval = 0.5;
   player.bufferOptions = buffer;
   player.seekTolerance = SEEK_TOLERANCE;
+  // Off by default on Android, although expo-video documents it as on.
+  player.preservesPitch = true;
   player.currentTime = startSeconds;
   return player;
 }
