@@ -76,9 +76,15 @@ async function toRequest(request: IncomingMessage) {
 
 const server = createServer(async (request, response) => {
   const started = Date.now();
+  // The web preview runs on another origin (Expo's dev server).
+  response.setHeader('Access-Control-Allow-Origin', '*');
+  response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, X-Emby-Authorization');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   try {
     const path = (request.url ?? '').split('?')[0].toLowerCase();
-    if (path === '/mock/approve') {
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204).end();
+    } else if (path === '/mock/approve') {
       mock.approveQuickConnect();
       response.writeHead(200, { 'Content-Type': 'text/plain' }).end('Approved.\n');
     } else if (/^\/videos\/[^/]+\/stream/.test(path)) {

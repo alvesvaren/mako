@@ -12,11 +12,14 @@ type Props = {
   onPress: () => void;
   onLongPress?: () => void;
   onFocus?: () => void;
+  onBlur?: () => void;
   hasTVPreferredFocus?: boolean;
   snapOffset?: number;
   selected?: boolean;
   /** Shown among a series' own episodes, where the series name would only repeat itself. */
   withinSeries?: boolean;
+  /** Artwork only, without the title and subtitle below it. */
+  untitled?: boolean;
 };
 
 const imageFor = { poster: posterUrl, landscape: landscapeUrl } satisfies Record<Variant, unknown>;
@@ -44,7 +47,7 @@ export function progressOf({ Type, UserData }: BaseItem) {
   return { progress: 0, unwatched: started && !UserData?.Played ? (UserData?.UnplayedItemCount ?? undefined) : undefined };
 }
 
-export function MediaCard({ item, variant, onPress, onLongPress, onFocus, hasTVPreferredFocus, snapOffset, selected, withinSeries }: Props) {
+export function MediaCard({ item, variant, onPress, onLongPress, onFocus, onBlur, hasTVPreferredFocus, snapOffset, selected, withinSeries, untitled }: Props) {
   return (
     <Card
       id={item.Id}
@@ -55,9 +58,11 @@ export function MediaCard({ item, variant, onPress, onLongPress, onFocus, hasTVP
       onPress={onPress}
       onLongPress={onLongPress}
       onFocus={onFocus}
+      onBlur={onBlur}
       hasTVPreferredFocus={hasTVPreferredFocus}
       snapOffset={snapOffset}
       selected={selected}
+      untitled={untitled}
       {...captions(item, variant, withinSeries)}
     />
   );

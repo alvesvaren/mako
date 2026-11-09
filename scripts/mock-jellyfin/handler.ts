@@ -75,6 +75,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     }
     const own = userState(entry.Id);
     return {
+      LastPlayedDate: own.lastPlayed ? new Date(own.lastPlayed).toISOString() : undefined,
       Played: own.played,
       PlaybackPositionTicks: own.positionTicks,
       PlayedPercentage: own.positionTicks && entry.RunTimeTicks ? (own.positionTicks / entry.RunTimeTicks) * 100 : undefined,
@@ -85,15 +86,18 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
   const isPlayed = (entry: Entry) => userData(entry).Played;
 
   /** The item as Jellyfin's API returns it, with image tags pointing at the generated artwork. */
-  function dto(entry: Entry) {
+  function dto(entry: Entry, query?: URLSearchParams) {
     const series = entry.SeriesId ? entries.get(entry.SeriesId) : undefined;
     const episodes = episodesWithin(entry);
     const { members: _members, library: _library, ...fields } = entry;
+    // As on a real server, enableImageTypes also decides whether a list carries logo tags.
+    const logos = query?.get('enableImageTypes')?.split(',').includes('Logo') ?? true;
+    const logo = logos && ['Movie', 'Series'].includes(entry.Type) ? { Logo: `l-${entry.Id.slice(-6)}` } : {};
     return {
       ...fields,
       ServerId: SERVER_ID,
       SortName: entry.Name.toLowerCase(),
-      ImageTags: entry.Type === 'CollectionFolder' ? {} : { Primary: `p-${entry.Id.slice(-6)}`, ...(entry.Type === 'Episode' ? {} : { Thumb: `t-${entry.Id.slice(-6)}` }) },
+      ImageTags: entry.Type === 'CollectionFolder' ? {} : { Primary: `p-${entry.Id.slice(-6)}`, ...logo, ...(entry.Type === 'Episode' ? {} : { Thumb: `t-${entry.Id.slice(-6)}` }) },
       BackdropImageTags: ['Movie', 'Series', 'BoxSet'].includes(entry.Type) ? [`b-${entry.Id.slice(-6)}`] : [],
       ...(series && {
         SeriesPrimaryImageTag: `p-${series.Id.slice(-6)}`,
@@ -101,6 +105,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
         ParentBackdropImageTags: [`b-${series.Id.slice(-6)}`],
         ParentThumbItemId: series.Id,
         ParentThumbImageTag: `t-${series.Id.slice(-6)}`,
+        ...(logos && { ParentLogoItemId: series.Id, ParentLogoImageTag: `l-${series.Id.slice(-6)}` }),
       }),
       ...(episodes.length && { DateLastMediaAdded: episodes.map(({ DateCreated }) => DateCreated).sort().at(-1), ChildCount: episodes.length }),
       ProviderIds: {},
@@ -111,7 +116,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
   const page = (items: Entry[], query: URLSearchParams) => {
     const start = Number(query.get('startIndex') ?? 0);
     const limit = query.has('limit') ? Number(query.get('limit')) : items.length;
-    return { Items: items.slice(start, start + limit).map(dto), TotalRecordCount: items.length, StartIndex: start };
+    return { Items: items.slice(start, start + limit).map((entry) => dto(entry, query)), TotalRecordCount: items.length, StartIndex: start };
   };
 
   const SORTERS: Record<string, (a: Entry, b: Entry) => number> = {
@@ -121,6 +126,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     ProductionYear: (a, b) => (a.ProductionYear ?? 0) - (b.ProductionYear ?? 0),
     PremiereDate: (a, b) => (a.PremiereDate ?? '').localeCompare(b.PremiereDate ?? ''),
     IsPlayed: (a, b) => Number(isPlayed(a)) - Number(isPlayed(b)),
+    DatePlayed: (a, b) => userState(a.Id).lastPlayed - userState(b.Id).lastPlayed,
   };
 
   function sort(items: Entry[], query: URLSearchParams) {
@@ -333,7 +339,7 @@ export function createMockJellyfin({ approveAfterMs = 4000, now = Date.now }: Mo
     }
     if (path === 'quickconnect/authorize') return json(true);
 
-    if (path === 'userviews') return json({ Items: views.map(dto), TotalRecordCount: views.length });
+    if (path === 'userviews') return json({ Items: views.map((entry) => dto(entry)), TotalRecordCount: views.length });
     if (path === 'items') return json(items(query));
     if (path === 'items/latest') return json(latest(query));
     if (path === 'useritems/resume') return json(resume(query));
@@ -381,7 +387,7 @@ export type MockJellyfin = ReturnType<typeof createMockJellyfin>;
 
 /** Artwork as SVG: a gradient in a colour of the item's own, with its name on it. */
 function image(entry: Entry | undefined, type: string, query: URLSearchParams) {
-  if (!entry || type.toLowerCase() === 'logo') return notFound();
+  if (!entry) return notFound();
   const landscape = type.toLowerCase() !== 'primary' || entry.Type === 'Episode';
   const width = Number(query.get('fillWidth') ?? (landscape ? 640 : 300));
   const height = Number(query.get('fillHeight') ?? (landscape ? 360 : 450));
@@ -389,11 +395,32 @@ function image(entry: Entry | undefined, type: string, query: URLSearchParams) {
   const escape = (text: string) => text.replace(/[<>&"]/g, (char) => `&#${char.charCodeAt(0)};`);
   const title = entry.Type === 'Episode' ? `${entry.SeriesName ?? ''} · S${entry.ParentIndexNumber}:E${entry.IndexNumber}` : entry.Name;
   const backdrop = type.toLowerCase() === 'backdrop';
-  const size = Math.round(Math.min(width, height) / (backdrop ? 10 : 7));
+  // Shrunk to fit long titles across the image.
+  const size = Math.round(Math.min(Math.min(width, height) / 7, (width * 1.6) / Math.max(title.length, 1)));
+  if (type.toLowerCase() === 'logo') {
+    const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><text x="0" y="${Math.round(height * 0.8)}" fill="#fff" font-family="serif" font-weight="700" font-size="${size}">${escape(entry.Name)}</text></svg>`;
+    return new Response(logo, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' } });
+  }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,42%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360},60%,16%)"/></linearGradient></defs>
 <rect width="100%" height="100%" fill="url(#g)"/>
+${backdrop ? scenery(width, height, hue) : ''}
 ${backdrop ? '' : `<text x="50%" y="${landscape ? '55%' : '80%'}" fill="#fff" font-family="sans-serif" font-weight="700" font-size="${size}" text-anchor="middle">${escape(title)}</text>`}
 </svg>`;
   return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' } });
+}
+
+/** A sun over two mountain ranges, so backdrops look like a scene behind the home screen's hero. */
+function scenery(width: number, height: number, hue: number) {
+  const ridge = (base: number, amplitude: number, phase: number) => {
+    const points = Array.from({ length: 9 }, (_, index) => {
+      const x = (index / 8) * width;
+      const y = height * (base - amplitude * Math.abs(Math.sin(index * 1.3 + phase + hue)));
+      return `${Math.round(x)},${Math.round(y)}`;
+    });
+    return `0,${height} ${points.join(' ')} ${width},${height}`;
+  };
+  return `<circle cx="${Math.round(width * 0.68)}" cy="${Math.round(height * 0.38)}" r="${Math.round(height * 0.16)}" fill="hsl(${(hue + 30) % 360},80%,75%)" opacity="0.85"/>
+<polygon points="${ridge(0.72, 0.28, 0)}" fill="hsl(${(hue + 20) % 360},40%,24%)"/>
+<polygon points="${ridge(0.9, 0.2, 2)}" fill="hsl(${(hue + 40) % 360},45%,12%)"/>`;
 }

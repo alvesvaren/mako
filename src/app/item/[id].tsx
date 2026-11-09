@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { ItemMeta } from '@/components/item-meta';
 import { LoadingState } from '@/components/loading-state';
 import { MediaCard } from '@/components/media-card';
 import { PendingEpisodeCard, usePendingEpisodes, useSeriesSeerr, type SeriesSeerr } from '@/components/pending-episodes';
@@ -15,46 +16,20 @@ import { RequestSeasonsButton } from '@/components/request-seasons-button';
 import { CardRow, Row } from '@/components/row';
 import { EmptyState, ErrorState } from '@/components/state-view';
 import { usePlayedToggle } from '@/hooks/played';
+import { useWarmPlayback } from '@/hooks/warm-playback';
 import { t } from '@/i18n';
-import { formatClock, formatRating, formatRuntime, plainText } from '@/lib/format';
+import { formatClock, plainText } from '@/lib/format';
 import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
 import { backdropUrl, landscapeUrl, logoUrl } from '@/lib/jellyfin/images';
 import { libraryQueries, setFavorite } from '@/lib/jellyfin/library';
-import { playbackQueries } from '@/lib/jellyfin/playback';
-import { discardWarm, warmUp } from '@/lib/player';
 import { formatAirDay, nextEpisode, sameSeasons, seerrQueries, unlistedSeasons, type PendingEpisode } from '@/lib/seerr';
+import { playItem } from '@/lib/routes';
 import { getSession } from '@/lib/session';
 import { cardSize, colors, motion, space, type } from '@/theme';
 
 const BACKDROP = { width: 960, height: 540 };
 const LOGO = { width: 280, height: 90 };
 const TOP = space.xl * 2;
-/** Only preload once the user lingers, so quickly browsing past items starts no streams. */
-const WARM_DELAY_MS = 500;
-
-function play(item: BaseItem, start = resumeSeconds(item)) {
-  router.push({ pathname: '/player/[id]', params: { id: item.Id, start: String(start) } });
-}
-
-/**
- * Negotiates and preloads the stream for the likely next press while the user reads, so pressing
- * play only has to start a player that is already buffered.
- *
- * Paused while `active` is false: opening a stream makes ExoPlayer download, demux and hand embedded
- * fonts to libass, which on the TV's weak CPU stutters any list being scrolled at the same time.
- */
-function useWarmPlayback(item: BaseItem | null | undefined, active: boolean) {
-  const start = item ? resumeSeconds(item) : 0;
-  const { data: stream } = useQuery({ ...playbackQueries.stream(item?.Id ?? '', start), enabled: Boolean(item) });
-  useEffect(() => {
-    if (!stream || !active) return;
-    const timer = setTimeout(() => warmUp(stream, start), WARM_DELAY_MS);
-    return () => {
-      clearTimeout(timer);
-      discardWarm(stream);
-    };
-  }, [stream, start, active]);
-}
 
 export default function ItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -80,34 +55,6 @@ export default function ItemScreen() {
       ) : (
         <LoadingState fill />
       )}
-    </View>
-  );
-}
-
-function Meta({ item }: { item: BaseItem }) {
-  const parts = [
-    // Not through Intl: a year is not grouped like a number ("2 024").
-    item.Type === 'Episode' ? episodeLabel(item) : item.ProductionYear?.toString(),
-    item.OfficialRating,
-    formatRuntime(item.RunTimeTicks),
-    item.Genres?.slice(0, 3).join(', '),
-  ].filter(Boolean);
-
-  return (
-    <View style={styles.meta}>
-      {item.CommunityRating ? (
-        <>
-          <Ionicons name="star" size={12} color={colors.accent} />
-          <Text style={type.meta}>{formatRating(item.CommunityRating)}</Text>
-          <Text style={type.meta}>·</Text>
-        </>
-      ) : null}
-      {parts.map((part, index) => (
-        <Fragment key={part}>
-          {index ? <Text style={type.meta}>·</Text> : null}
-          <Text style={type.meta}>{part}</Text>
-        </Fragment>
-      ))}
     </View>
   );
 }
@@ -208,7 +155,7 @@ function ItemDetails({ item, onPick }: ItemDetailsProps) {
           ) : (
             <Text style={type.hero}>{item.Name ?? t.item.untitled}</Text>
           )}
-          <Meta item={item} />
+          <ItemMeta item={item} />
           {item.Type === 'Series' && item.Status !== 'Ended' ? <NextAiring tmdbId={item.ProviderIds?.Tmdb} /> : null}
           <Text style={[type.body, styles.overview, !item.Overview && styles.noOverview]} numberOfLines={4}>
             {item.Overview ? plainText(item.Overview) : t.item.noOverview}
@@ -232,7 +179,7 @@ type ActionsProps = {
 };
 
 function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps & { item: BaseItem }) {
-  useWarmPlayback(item, warm);
+  useWarmPlayback(item, { active: warm });
   const position = resumeSeconds(item);
   return (
     <View style={styles.actions}>
@@ -240,11 +187,11 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
         key={focusKey}
         icon="play"
         label={position > 0 ? t.item.resume(formatClock(position)) : t.item.play}
-        onPress={() => play(item)}
+        onPress={() => playItem(item)}
         hasTVPreferredFocus={autoFocus}
         onFocus={onFocus}
       />
-      {position > 0 ? <Button icon="refresh" label={t.item.fromStart} onPress={() => play(item, 0)} onFocus={onFocus} /> : null}
+      {position > 0 ? <Button icon="refresh" label={t.item.fromStart} onPress={() => playItem(item, 0)} onFocus={onFocus} /> : null}
       <PlayedButton item={item} onFocus={onFocus} />
       {item.Type !== 'Episode' ? <FavoriteButton item={item} onFocus={onFocus} /> : null}
     </View>
@@ -253,7 +200,7 @@ function PlayActions({ item, autoFocus, focusKey, warm, onFocus }: ActionsProps 
 
 function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsProps & { series: BaseItem }) {
   const { data: next } = useQuery(libraryQueries.seriesNextUp(series.Id));
-  useWarmPlayback(next, warm);
+  useWarmPlayback(next, { active: warm });
   const label = next && episodeLabel(next);
   return (
     <View style={styles.actions}>
@@ -262,7 +209,7 @@ function SeriesActions({ series, autoFocus, focusKey, warm, onFocus }: ActionsPr
         icon="play"
         label={label ? t.item.playEpisode(label) : t.item.play}
         disabled={!next}
-        onPress={() => next && play(next)}
+        onPress={() => next && playItem(next)}
         hasTVPreferredFocus={autoFocus}
         onFocus={onFocus}
       />
