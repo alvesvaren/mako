@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEventListener } from 'expo';
 import type { VideoPlayer } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { subtitleQueries, textAt, type Cue } from '@/lib/subtitles';
@@ -21,34 +21,30 @@ function estimate({ time, at, playing, rate }: Anchor) {
  * Follows playback time between the player's time reports. Reading `currentTime` directly blocks on
  * the UI thread, too costly ten times a second on the TV.
  */
-// The React Compiler skips this hook: it writes to a state object as if it were a ref.
-/* eslint-disable react-hooks/immutability -- state used as a mutable box, written from player events */
 function usePlaybackAnchor(player: VideoPlayer) {
   // Lazily, so the blocking read happens once rather than on every render.
-  const [anchor] = useState<{ current: Anchor }>(() => ({
-    current: { time: player.currentTime, at: Date.now(), playing: player.playing, rate: player.playbackRate },
-  }));
+  const [initial] = useState<Anchor>(() => ({ time: player.currentTime, at: Date.now(), playing: player.playing, rate: player.playbackRate }));
+  const anchorRef = useRef(initial);
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
-    anchor.current = { ...anchor.current, time: currentTime, at: Date.now() };
+    anchorRef.current = { ...anchorRef.current, time: currentTime, at: Date.now() };
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
-    anchor.current = { ...anchor.current, time: estimate(anchor.current), at: Date.now(), playing: isPlaying };
+    anchorRef.current = { ...anchorRef.current, time: estimate(anchorRef.current), at: Date.now(), playing: isPlaying };
   });
   useEventListener(player, 'playbackRateChange', ({ playbackRate }) => {
-    anchor.current = { ...anchor.current, time: estimate(anchor.current), at: Date.now(), rate: playbackRate };
+    anchorRef.current = { ...anchorRef.current, time: estimate(anchorRef.current), at: Date.now(), rate: playbackRate };
   });
-  return anchor;
+  return anchorRef;
 }
-/* eslint-enable react-hooks/immutability */
 
 function useCueText(player: VideoPlayer, cues: Cue[] | undefined) {
-  const anchor = usePlaybackAnchor(player);
+  const anchorRef = usePlaybackAnchor(player);
   const [text, setText] = useState('');
   useEffect(() => {
     if (!cues) return;
-    const timer = setInterval(() => setText(textAt(cues, estimate(anchor.current))), TICK_MS);
+    const timer = setInterval(() => setText(textAt(cues, estimate(anchorRef.current))), TICK_MS);
     return () => clearInterval(timer);
-  }, [cues, anchor]);
+  }, [cues, anchorRef]);
   return text;
 }
 
