@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, TVFocusGuideView, View } from 'react-native';
 
 import { Button, type IconName } from '@/components/button';
@@ -11,6 +11,7 @@ import { LoadFallback, loadState } from '@/components/query-state';
 import { Row } from '@/components/row';
 import { EmptyState } from '@/components/state-view';
 import { StatusPill } from '@/components/status-pill';
+import { createRestingFocus, useHeroId, useRestingId, type RestingFocus } from '@/hooks/resting-focus';
 import { useWarmPlayback } from '@/hooks/warm-playback';
 import { t } from '@/i18n';
 import { continueWatching } from '@/lib/continue-watching';
@@ -23,8 +24,6 @@ import { colors, motion, space } from '@/theme';
 
 const openItem = ({ Id }: BaseItem) => router.push({ pathname: '/item/[id]', params: { id: Id } });
 
-/** Long enough that holding the remote's arrow, which moves focus every ~100 ms or faster, never counts as resting. */
-const FOCUS_REST_MS = 200;
 /** How far the rows fade out as they scroll up under the hero. */
 const ROWS_FADE = 24;
 
@@ -54,28 +53,30 @@ function useContinueWatching() {
 }
 
 /**
- * Which card focus has come to rest on. Cards passed while the arrow is held change nothing, so the
- * hero and the rows do no work for them. `heroId` stays when focus moves on, `restingId` ends at once.
+ * The title the hero shows: the focused card's, or before any focus, the first card of the first row.
+ * Looked up in the rows by id, so a refetch after watching updates the hero too.
  */
-function useRestingFocus() {
-  const [rest, setRest] = useState<{ id?: string; resting: boolean }>({ resting: false });
-  const focused = useRef<{ id: string; timer: ReturnType<typeof setTimeout> }>(undefined);
-  const stopResting = () => setRest((current) => (current.resting ? { ...current, resting: false } : current));
+function useHero(focus: RestingFocus, rows: (BaseItem[] | undefined)[]) {
+  const heroId = useHeroId(focus);
+  return rows.flatMap((items) => items ?? []).find(({ Id }) => Id === heroId) ?? rows.find((items) => items?.length)?.[0];
+}
 
-  const onFocus = ({ Id: id }: BaseItem) => {
-    clearTimeout(focused.current?.timer);
-    focused.current = { id, timer: setTimeout(() => setRest({ id, resting: true }), FOCUS_REST_MS) };
-    stopResting();
-  };
-  // By id: Android may report the next card's focus before this one's blur.
-  const onBlur = ({ Id: id }: BaseItem) => {
-    if (focused.current?.id !== id) return;
-    clearTimeout(focused.current.timer);
-    focused.current = undefined;
-    stopResting();
-  };
+type HeroPartProps = { focus: RestingFocus; rows: (BaseItem[] | undefined)[] };
 
-  return { heroId: rest.id, restingId: rest.resting ? rest.id : undefined, onFocus, onBlur };
+function FocusedBackdrop({ focus, rows }: HeroPartProps) {
+  return <HeroBackdrop item={useHero(focus, rows)} />;
+}
+
+function FocusedInfo({ focus, rows }: HeroPartProps) {
+  const hero = useHero(focus, rows);
+  return hero ? <HeroInfo item={hero} /> : null;
+}
+
+/** OK on a continue watching card plays at once, so the stream is made ready when focus rests on one. */
+function WarmRestingCard({ focus, items }: { focus: RestingFocus; items: BaseItem[] | undefined }) {
+  const restingId = useRestingId(focus);
+  useWarmPlayback(items?.find(({ Id }) => Id === restingId), { delayMs: 0 });
+  return null;
 }
 
 /** Back runs `onBack` while there is one, instead of leaving the app. */
@@ -176,31 +177,28 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
   const latest = useQueries({ queries: libraries.map(({ Id }) => libraryQueries.latest(Id)) });
   const suggestions = useQueries({ queries: libraries.map(({ Id }) => libraryQueries.suggestions(Id)) });
   const recentlyAdded = newestFirst(latest.map(({ data }) => data));
-  const { heroId, restingId, onFocus, onBlur } = useRestingFocus();
+  const [focus] = useState(createRestingFocus);
 
   const queries = [views, ...continuing.queries, favorites, ...latest, ...suggestions];
   const rows = [continuing.items, favorites.data, recentlyAdded, ...suggestions.map(({ data }) => data)];
-  // The hero shows the focused card's title, or before any focus, the first card of the first row.
-  // It is looked up in the rows by id, so a refetch after watching updates the hero too.
-  const hero = rows.flatMap((items) => items ?? []).find(({ Id }) => Id === heroId) ?? rows.find((items) => items?.length)?.[0];
-  // OK on these cards plays at once, so it is worth having the stream ready.
-  useWarmPlayback(continuing.items?.find(({ Id }) => Id === restingId), { delayMs: 0 });
-  const state = loadState(queries, Boolean(hero));
+  const hasTitles = rows.some((items) => items?.length);
+  const state = loadState(queries, hasTitles);
   // Rows from an earlier load stay up when a refresh fails; the pill says they may be out of date.
   // Offline has its own pill, and queries pause rather than fail then.
-  const stale = Boolean(hero) && online && queries.some(({ isError }) => isError);
+  const stale = hasTitles && online && queries.some(({ isError }) => isError);
 
-  const row = { onSelect: openItem, onFocus, onBlur, snapOffset: ROWS_FADE + space.xs, untitled: true } as const;
+  const row = { onSelect: openItem, onFocus: focus.onFocus, onBlur: focus.onBlur, snapOffset: ROWS_FADE + space.xs, untitled: true, short: true } as const;
   // The hero already shows what each card is. OK carries on at once, and holding OK opens its page.
   const continueRow = { ...row, onSelect: (item: BaseItem) => playItem(item), onLongPress: openItem };
 
   return (
     <View style={styles.screen}>
-      <HeroBackdrop item={hero} />
+      <FocusedBackdrop focus={focus} rows={rows} />
+      <WarmRestingCard focus={focus} items={continuing.items} />
       <View style={styles.header}>{header}</View>
-      {hero ? (
+      {hasTitles ? (
         <>
-          <HeroInfo item={hero} />
+          <FocusedInfo focus={focus} rows={rows} />
           <ScrollView
             style={styles.rows}
             contentContainerStyle={styles.rowsContent}
@@ -210,7 +208,8 @@ function HomeRows({ header, autoFocus }: { header: React.ReactElement; autoFocus
             showsVerticalScrollIndicator={false}
           >
             <Row title={t.home.continueWatching} items={continuing.items} variant="landscape" autoFocus={autoFocus} {...continueRow} />
-            <Row title={t.home.favorites} items={favorites.data} variant="poster" {...row} />
+            {/* The only row without a limit on its length. */}
+            <Row title={t.home.favorites} items={favorites.data} variant="poster" {...row} short={false} />
             <Row title={t.home.recentlyAdded} items={recentlyAdded} variant="poster" {...row} />
             {libraries.map((view, index) => (
               <Row key={view.Id} title={view.Name ?? ''} items={suggestions[index]?.data} variant="poster" {...row} />

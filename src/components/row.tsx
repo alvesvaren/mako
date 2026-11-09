@@ -1,5 +1,5 @@
-import type { ReactElement } from 'react';
-import { FlatList, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
+import { Fragment, type ReactElement } from 'react';
+import { FlatList, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { cardSize, motion, space, type } from '@/theme';
@@ -28,11 +28,13 @@ type Props = {
   withinSeries?: boolean;
   /** Artwork only, for a screen that shows the focused title's name elsewhere. */
   untitled?: boolean;
+  /** See `CardRow`. */
+  short?: boolean;
 };
 
 export const ROW_SNAP_OFFSET = space.lg;
 
-export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, onBlur, autoFocus, snapOffset, initialIndex, selectedId, withinSeries, untitled }: Props) {
+export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus, onBlur, autoFocus, snapOffset, initialIndex, selectedId, withinSeries, untitled, short }: Props) {
   return (
     <CardRow
       title={title}
@@ -41,6 +43,7 @@ export function Row({ title, items = [], variant, onSelect, onLongPress, onFocus
       keyOf={({ Id }) => Id}
       snapOffset={snapOffset}
       initialIndex={initialIndex}
+      short={short}
       renderCard={(item, index) => (
         <MediaCard
           item={item}
@@ -70,12 +73,25 @@ type CardRowProps<T> = {
   renderCard: (item: T, index: number) => ReactElement;
   snapOffset?: number;
   initialIndex?: number;
+  /**
+   * Never holds more than a few dozen cards, so all of them can stay mounted. A windowed list would mount
+   * them all anyway and still spend JS time on every scroll deciding so. Must not change for a mounted row.
+   */
+  short?: boolean;
 };
 
 /** A titled, horizontally scrolling row of cards of one size. Renders nothing when empty. */
-export function CardRow<T>({ title, data, variant, keyOf, renderCard, snapOffset = ROW_SNAP_OFFSET, initialIndex }: CardRowProps<T>) {
+export function CardRow<T>({ title, data, variant, keyOf, renderCard, snapOffset = ROW_SNAP_OFFSET, initialIndex, short }: CardRowProps<T>) {
   if (!data.length) return null;
   const stride = cardSize[variant].width + space.md;
+  const scrolling = {
+    horizontal: true,
+    snapToAlignment: 'item',
+    scrollAnimationDuration: motion.scroll,
+    contentContainerStyle: styles.content,
+    showsHorizontalScrollIndicator: false,
+    removeClippedSubviews: true,
+  } as const;
 
   return (
     <View style={styles.row} scrollSnapOffset={snapOffset}>
@@ -84,21 +100,20 @@ export function CardRow<T>({ title, data, variant, keyOf, renderCard, snapOffset
       </Text>
       {/* Pressing past either end stays put instead of Android jumping to the nearest view elsewhere, often a row above. */}
       <TVFocusGuideView trapFocusLeft trapFocusRight>
-      <FlatList
-        horizontal
-        data={data}
-        keyExtractor={keyOf}
-        renderItem={({ item, index }) => renderCard(item, index)}
-        initialScrollIndex={initialIndex}
-        getItemLayout={(_, index) => ({ length: stride, offset: space.gutter + stride * index, index })}
-        snapToAlignment="item"
-        scrollAnimationDuration={motion.scroll}
-        contentContainerStyle={styles.content}
-        showsHorizontalScrollIndicator={false}
-        initialNumToRender={8}
-        windowSize={5}
-        removeClippedSubviews
-      />
+      {short ? (
+        <ScrollView {...scrolling}>{data.map((item, index) => <Fragment key={keyOf(item)}>{renderCard(item, index)}</Fragment>)}</ScrollView>
+      ) : (
+        <FlatList
+          {...scrolling}
+          data={data}
+          keyExtractor={keyOf}
+          renderItem={({ item, index }) => renderCard(item, index)}
+          initialScrollIndex={initialIndex}
+          getItemLayout={(_, index) => ({ length: stride, offset: space.gutter + stride * index, index })}
+          initialNumToRender={8}
+          windowSize={5}
+        />
+      )}
       </TVFocusGuideView>
     </View>
   );
