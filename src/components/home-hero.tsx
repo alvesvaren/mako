@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
 import { t } from '@/i18n';
@@ -17,6 +18,8 @@ import { ItemMeta } from './item-meta';
 const BACKDROP = { width: 960, height: 540 };
 const LOGO = { width: 260, height: 72 };
 const CROSSFADE_MS = 400;
+/** Long enough for a screen transition coming back to home to be over. */
+const TRANSITION_MS = 600;
 /** Fixed, so the rows below stay put as titles with longer overviews or no logo take focus. Fits the tallest case at the overview's line counts. */
 const INFO_HEIGHT = 176;
 
@@ -37,7 +40,7 @@ const NO_LAYERS: (Layer | undefined)[] = Array.from({ length: LAYERS }, () => un
  * The scrim is a prerendered image (`scripts/generate-scrims.ts`), and not LinearGradient: drawn as an
  * antialiased, dithered path every frame, gradients this large saturate the TV's GPU.
  */
-function BackdropLayer({ layer, onShown }: { layer: Layer | undefined; onShown: (id: number) => void }) {
+function BackdropLayer({ layer, flat, onShown }: { layer: Layer | undefined; flat: boolean; onShown: (id: number) => void }) {
   const [opacity] = useState(() => new Animated.Value(0));
   const uri = layer?.uri;
   useEffect(() => {
@@ -52,11 +55,30 @@ function BackdropLayer({ layer, onShown }: { layer: Layer | undefined; onShown: 
   };
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, { opacity, zIndex: layer?.id ?? 0 }]} renderToHardwareTextureAndroid>
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity, zIndex: layer?.id ?? 0 }]} renderToHardwareTextureAndroid={flat && Boolean(uri)}>
       <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" onLoadEnd={fadeIn} />
       <Image source={scrim} style={StyleSheet.absoluteFill} contentFit="fill" tintColor={colors.bg} />
     </Animated.View>
   );
+}
+
+/**
+ * Whether home is on screen and not moving. A screen transition makes the whole screen a hardware layer,
+ * and a hardware layer inside that one is drawn in software: on the TV, about 180 ms for each backdrop
+ * and all in one frame.
+ */
+function useSettled() {
+  const [settled, setSettled] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(() => setSettled(true), TRANSITION_MS);
+      return () => {
+        clearTimeout(timer);
+        setSettled(false);
+      };
+    }, []),
+  );
+  return settled;
 }
 
 /**
@@ -67,6 +89,7 @@ function BackdropLayer({ layer, onShown }: { layer: Layer | undefined; onShown: 
 export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
   const uri = item && backdropUrl(item, BACKDROP);
   const [layers, setLayers] = useState(NO_LAYERS);
+  const flat = useSettled();
   const newest = layers.reduce((top, layer) => (layer && (!top || layer.id > top.id) ? layer : top), undefined);
 
   if (uri !== newest?.uri) {
@@ -82,7 +105,7 @@ export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       {layers.map((layer, slot) => (
         // By position: moving a layer between slots would create its views again.
-        <BackdropLayer key={slot} layer={layer} onShown={onShown} />
+        <BackdropLayer key={slot} layer={layer} flat={flat} onShown={onShown} />
       ))}
     </View>
   );

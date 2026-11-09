@@ -202,6 +202,15 @@ Tested and rejected:
 
 What remains the largest cost is a file's embedded fonts. They sit first in the file and have to be read before anything else: one episode of Oshi no Ko has 56 MB in 33 fonts, which takes 6.4 s of a 10.7 s start at about 9 MB/s.
 
+### 10. Leaving home without redrawing the backdrops in software (kept)
+
+Change 6 caused this. While a screen transition runs, react-native-screens makes the whole screen a hardware layer, and a hardware layer inside it is drawn in software. All three backdrop layers then cost 175–200 ms each in the first frame after leaving home. Empty layers no longer have a hardware layer, and the others have none while a transition runs.
+
+| Opening a series from home (Perfetto, one trace) | Before | After |
+|---|---:|---:|
+| Software layers drawn | 3 (202, 175, 176 ms) | 0 |
+| Longest main-thread frame | 626 ms | 127 ms |
+
 ## What the frame time is made of
 
 The GPU is a Mali-G52. Both Mako and Wholphin redraw all of the 1920×1080 surface on every frame, even when only one row moves, and the display hardware composes the result, not the GPU.
