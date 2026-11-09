@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView } from 'react-native';
 
 import { localeTag, t } from '@/i18n';
 import { formatBytes } from '@/lib/format';

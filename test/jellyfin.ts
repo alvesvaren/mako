@@ -14,7 +14,7 @@ export const SERVER = 'https://jf.example.com';
  * `extra` handles them, such as a fake Seerr. Quick Connect requests approve themselves after
  * `approveAfterMs`, or when the test calls `mock.approveQuickConnect()`.
  */
-export function useMockJellyfin({ extra = [], approveAfterMs = 0 }: { extra?: RequestHandler[]; approveAfterMs?: number } = {}) {
+export function setupMockJellyfin({ extra = [], approveAfterMs = 0 }: { extra?: RequestHandler[]; approveAfterMs?: number } = {}) {
   let mock: MockJellyfin = createMockJellyfin({ approveAfterMs });
   const sent: Request[] = [];
   const answered: string[] = [];

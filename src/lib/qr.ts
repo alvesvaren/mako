@@ -1,4 +1,4 @@
-import qrcode from 'qrcode-generator';
+import createQrCode from 'qrcode-generator';
 
 type Position = { row: number; col: number };
 
@@ -35,7 +35,7 @@ function alignmentAxis(version: number) {
  * patterns are drawn whole rather than as dots: scanners locate the code by their exact proportions.
  */
 export function qrLayout(text: string): QrLayout {
-  const code = qrcode(0, 'M');
+  const code = createQrCode(0, 'M');
   code.addData(text);
   code.make();
   const size = code.getModuleCount();

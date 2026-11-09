@@ -101,8 +101,14 @@ pnpm typecheck
 ```
 
 ```bash
+pnpm lint
+```
+
+```bash
 pnpm test
 ```
+
+Lint runs ESLint with Expo's config and fails on warnings too.
 
 ### Run against a mock server
 
@@ -149,7 +155,7 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 ### CI builds
 
-- Pull requests run the typecheck and tests only, in `.github/workflows/test.yml`.
+- Pull requests run the typecheck, lint and tests only, in `.github/workflows/test.yml`.
 - Every push to `main` runs `.github/workflows/android-apk.yml`. It builds a universal release APK and publishes it as the `dev` prerelease.
 - To build another branch, such as a PR's, run **Development build** by hand on it. The APK is then under the run's **Artifacts**.
 

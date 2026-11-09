@@ -8,11 +8,11 @@ import Home from '@/app/index';
 import { TICKS_PER_SECOND } from '@/lib/jellyfin/api';
 import { setPlayed } from '@/lib/jellyfin/library';
 import { discardWarm } from '@/lib/player';
-import { useMockJellyfin } from '@test/jellyfin';
+import { setupMockJellyfin } from '@test/jellyfin';
 import { cardIn, cardsIn, renderScreen, rowTitles } from '@test/render';
 
 /** Home against the mock Jellyfin and its made-up library (scripts/mock-jellyfin/catalog.ts). */
-const server = useMockJellyfin();
+const server = setupMockJellyfin();
 
 describe('home', () => {
   it('shows what is under way first, then one recently added row, then a row per library', async () => {

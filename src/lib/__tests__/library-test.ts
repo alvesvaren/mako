@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { HttpError, type BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries, newestFirst, setFavorite, setPlayed } from '@/lib/jellyfin/library';
 import { DEFAULT_VIEW } from '@/lib/library-view';
-import { fetchQuery, SERVER, useMockJellyfin } from '@test/jellyfin';
+import { fetchQuery, SERVER, setupMockJellyfin } from '@test/jellyfin';
 
 /**
  * The library as the app reads it from a server: Mako's queries against the mock Jellyfin, which
  * holds a made-up library and watch history (scripts/mock-jellyfin/catalog.ts).
  */
-const server = useMockJellyfin();
+const server = setupMockJellyfin();
 
 const names = (items: BaseItem[]) => items.map(({ Name }) => Name);
 const view = (name: string) => server.find(name).Id;

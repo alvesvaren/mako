@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import qrcode from 'qrcode-generator';
+import createQrCode from 'qrcode-generator';
 
 import { ALIGNMENT_SIZE, FINDER_SIZE, qrLayout } from '@/lib/qr';
 
 const URL = 'https://jellyfin.example.com/web/#/quickconnect?code=123456';
 
 function reference(text: string) {
-  const code = qrcode(0, 'M');
+  const code = createQrCode(0, 'M');
   code.addData(text);
   code.make();
   return code;
