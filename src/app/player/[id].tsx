@@ -25,6 +25,7 @@ import { playbackQueries, sessionQueries, type Stream } from '@/lib/jellyfin/pla
 import { trickplayOf } from '@/lib/jellyfin/trickplay';
 import { onRemoteCommand } from '@/lib/jellyfin/remote';
 import { liveDeliveryOf } from '@/lib/playback-info';
+import { seekTo, setPlaybackRate } from '@/lib/player';
 import { streamyfinQueries } from '@/lib/streamyfin';
 import { colors, space, type } from '@/theme';
 
@@ -142,8 +143,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
 
   const skip = (segment: Segment) => {
     if (segment.type === 'Outro' && next) return playEpisode(next);
-    // eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this
-    player.currentTime = segment.end;
+    seekTo(player, segment.end);
   };
   const skipLabel = (segment: Segment) => (segment.type === 'Outro' && next ? t.player.nextEpisode : SKIP_LABELS[segment.type]);
 
@@ -337,8 +337,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
       )}
 
       {panel === 'tracks' && !failure ? <TrackMenu tracks={tracks} onClose={closePanel} /> : null}
-      {/* eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this */}
-      {panel === 'speed' && !failure ? <SpeedMenu rate={playbackRate} onPick={(rate) => (player.playbackRate = rate)} onClose={closePanel} /> : null}
+      {panel === 'speed' && !failure ? <SpeedMenu rate={playbackRate} onPick={(rate) => setPlaybackRate(player, rate)} onClose={closePanel} /> : null}
       {panel === 'info' && !failure ? <PlaybackInfo stream={stream} selection={tracks.selection} onClose={closePanel} /> : null}
     </View>
   );

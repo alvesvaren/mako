@@ -25,6 +25,8 @@ function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
   player.timeUpdateEventInterval = 0.5;
   player.bufferOptions = buffer;
   player.seekTolerance = SEEK_TOLERANCE;
+  // Off by default on Android, although expo-video documents it as on.
+  player.preservesPitch = true;
   player.currentTime = startSeconds;
   return player;
 }
@@ -44,6 +46,18 @@ export function discardWarm(stream?: Stream) {
   if (!warm || (stream && warm.key !== keyOf(stream))) return;
   warm.player.release();
   warm = null;
+}
+
+/*
+ * Commands to the player. expo-video takes them as property writes, which the React Compiler
+ * rejects inside components and hooks, where it treats the player like any other prop.
+ */
+export function seekTo(player: VideoPlayer, seconds: number) {
+  player.currentTime = seconds;
+}
+
+export function setPlaybackRate(player: VideoPlayer, rate: number) {
+  player.playbackRate = rate;
 }
 
 /** Hands over the preloaded player for `stream`, or creates one. The caller releases it. */

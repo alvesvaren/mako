@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { refreshedAfterPlayback } from '@/lib/jellyfin/library';
 import { reportProgress, reportStart, reportStop, type Stream, type Track } from '@/lib/jellyfin/playback';
-import { sourceOf, takePlayer } from '@/lib/player';
+import { seekTo, sourceOf, takePlayer } from '@/lib/player';
 import { recall, remember, trackMemoryQueries, type Remembered } from '@/lib/track-memory';
 
 const REPORT_MS = 10_000;
@@ -71,6 +71,16 @@ function playerTrackFor<T extends PlayerTrack>(track: Track, shown: Track[], ava
 }
 
 /** The series' remembered tracks where this file has a match, otherwise the server's defaults. */
+/** Switches the player to the selected tracks. Subtitles drawn by the overlay turn the player's off. */
+function applySelection(player: VideoPlayer, tracks: Stream['tracks'], selection: Selection) {
+  const audio = tracks.audio.find(({ index }) => index === selection.audio);
+  const audioTrack = audio && playerTrackFor(audio, tracks.audio, player.availableAudioTracks);
+  if (audioTrack) player.audioTrack = audioTrack;
+  const subtitle = tracks.subtitles.find(({ index }) => index === selection.subtitle);
+  const inPlayer = tracks.subtitles.filter(({ url }) => !url);
+  player.subtitleTrack = subtitle && !subtitle.url ? (playerTrackFor(subtitle, inPlayer, player.availableSubtitleTracks) ?? null) : null;
+}
+
 function initialSelection({ audio, subtitles, defaultAudio, defaultSubtitle }: Stream['tracks'], memory: Remembered | undefined): Selection {
   const recalledAudio = memory?.audio && recall(memory.audio, audio);
   const recalledSubtitle = memory?.subtitle && recall(memory.subtitle, subtitles);
@@ -94,23 +104,18 @@ export function useTracks(player: VideoPlayer, { tracks }: Stream, seriesId: str
   const settled = seriesId === null || memory.isFetched;
   const selection = chosen ?? (settled ? initialSelection(tracks, memory.data) : undefined);
 
-  const apply = () => {
-    if (!selection) return;
-    const audio = tracks.audio.find(({ index }) => index === selection.audio);
-    const audioTrack = audio && playerTrackFor(audio, tracks.audio, player.availableAudioTracks);
-    // eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this
-    if (audioTrack) player.audioTrack = audioTrack;
-    const subtitle = tracks.subtitles.find(({ index }) => index === selection.subtitle);
-    const inPlayer = tracks.subtitles.filter(({ url }) => !url);
-    player.subtitleTrack = subtitle && !subtitle.url ? (playerTrackFor(subtitle, inPlayer, player.availableSubtitleTracks) ?? null) : null;
-  };
   // Again on every load: reopening the stream after a decoder failure resets the player's tracks.
-  useEventListener(player, 'sourceLoad', apply);
+  useEventListener(player, 'sourceLoad', () => {
+    if (selection) applySelection(player, tracks, selection);
+  });
   // A preloaded player may have loaded before this subscribed; a new choice applies at once.
+  // Keyed on the indexes, since the selection object itself may be rebuilt on any render.
+  const audio = selection?.audio;
+  const subtitle = selection?.subtitle;
   useEffect(() => {
-    if (player.status === 'readyToPlay') apply();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `apply` is new every render; the selection is what changes
-  }, [player, selection?.audio, selection?.subtitle]);
+    if (audio === undefined || subtitle === undefined) return;
+    if (player.status === 'readyToPlay') applySelection(player, tracks, { audio, subtitle });
+  }, [player, tracks, audio, subtitle]);
 
   const select = (kind: 'audio' | 'subtitle', track: Track | null) => {
     setChosen({ audio: selection?.audio ?? null, subtitle: selection?.subtitle ?? null, [kind]: track?.index ?? null });
@@ -210,8 +215,7 @@ export function useScrub(player: VideoPlayer, duration: number) {
   };
 
   const seek = (to: number) => {
-    // eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this
-    player.currentTime = to;
+    seekTo(player, to);
     sought.current = to;
     clearTimeout(arriveTimer.current);
     arriveTimer.current = setTimeout(arrived, ARRIVE_TIMEOUT_MS);
