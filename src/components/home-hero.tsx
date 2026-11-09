@@ -1,5 +1,4 @@
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { t } from '@/i18n';
@@ -7,6 +6,9 @@ import { formatRuntime, plainText } from '@/lib/format';
 import type { BaseItem } from '@/lib/jellyfin/api';
 import { backdropUrl, logoUrl } from '@/lib/jellyfin/images';
 import { colors, space, type } from '@/theme';
+
+import scrimBottom from '../../assets/images/scrim-bottom.png';
+import scrimLeft from '../../assets/images/scrim-left.png';
 
 import { ProgressBar } from './card';
 import { ItemMeta } from './item-meta';
@@ -17,16 +19,13 @@ const LOGO = { width: 260, height: 72 };
 const CROSSFADE_MS = 400;
 /** Fixed, so the rows below stay put as titles with longer overviews or no logo take focus. Fits the tallest case at the overview's line counts. */
 const INFO_HEIGHT = 176;
-/** The background colour at an opacity, for scrims that fade the backdrop into it. */
-const bg = (opacity: number) => `${colors.bg}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
 
 /**
- * The focused title's backdrop, from top to bottom over the right of home. It fades into the background
- * on the left, under the title's details, and darkens towards the bottom, under the rows. It crossfades
- * when `item` changes.
+ * The focused title's backdrop over the whole of home. It fades into the background on the left, under
+ * the title's details, and darkens towards the bottom, under the rows. It crossfades when `item` changes.
  *
- * The image and scrims cover only the area where they show: on the TV, each frame's cost follows that
- * area, and across the full width holding an arrow stutters badly.
+ * The scrims are prerendered images (`scripts/generate-scrims.ts`), and not LinearGradient: drawn as an
+ * antialiased, dithered path every frame, gradients this large saturate the TV's GPU.
  */
 export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
   const uri = item && backdropUrl(item, BACKDROP);
@@ -36,20 +35,14 @@ export function HeroBackdrop({ item }: { item: BaseItem | undefined }) {
       {uri ? (
         <Image
           source={uri}
-          style={styles.image}
+          style={StyleSheet.absoluteFill}
           contentFit="cover"
           cachePolicy="memory-disk"
           transition={{ duration: CROSSFADE_MS, effect: 'cross-dissolve' }}
         />
       ) : null}
-      <LinearGradient
-        colors={[bg(1), bg(0.6), bg(0)]}
-        locations={[0, 0.45, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.scrimLeft}
-      />
-      <LinearGradient colors={[bg(0), bg(0.65), bg(0.9)]} locations={[0, 0.45, 1]} style={styles.scrimBottom} />
+      <Image source={scrimLeft} style={styles.scrimLeft} contentFit="fill" tintColor={colors.bg} />
+      <Image source={scrimBottom} style={styles.scrimBottom} contentFit="fill" tintColor={colors.bg} />
     </View>
   );
 }
@@ -103,9 +96,7 @@ export function HeroInfo({ item }: { item: BaseItem }) {
 }
 
 const styles = StyleSheet.create({
-  image: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '75%' },
-  // Fully opaque at the image's left edge, which it hides.
-  scrimLeft: { position: 'absolute', top: 0, bottom: 0, left: '25%', width: '55%' },
+  scrimLeft: { position: 'absolute', top: 0, bottom: 0, left: 0, width: '80%' },
   scrimBottom: { position: 'absolute', left: 0, right: 0, top: '35%', bottom: 0 },
   info: { height: INFO_HEIGHT, maxWidth: 480, paddingHorizontal: space.gutter, gap: space.sm, overflow: 'hidden' },
   // A slot of one height, so what follows starts at the same place whatever the logo's shape.
