@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
@@ -32,4 +32,12 @@ export function useWarmPlayback(item: BaseItem | null | undefined, { active = tr
       discardWarm(stream);
     };
   }, [stream, start, active, delayMs]);
+}
+
+/**
+ * Negotiates the streams of `items` without opening them, for the titles the user is likely to reach next.
+ * Only one player can be preloaded on the TV: a second one waits for the first one's video decoder.
+ */
+export function useWarmStreams(items: BaseItem[]) {
+  useQueries({ queries: items.map((item) => playbackQueries.stream(item.Id, resumeSeconds(item))) });
 }

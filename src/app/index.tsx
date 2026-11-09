@@ -12,7 +12,7 @@ import { Row } from '@/components/row';
 import { EmptyState } from '@/components/state-view';
 import { StatusPill } from '@/components/status-pill';
 import { createRestingFocus, useHeroId, useRestingId, type RestingFocus } from '@/hooks/resting-focus';
-import { useWarmPlayback } from '@/hooks/warm-playback';
+import { useWarmPlayback, useWarmStreams } from '@/hooks/warm-playback';
 import { t } from '@/i18n';
 import { continueWatching } from '@/lib/continue-watching';
 import type { BaseItem } from '@/lib/jellyfin/api';
@@ -75,7 +75,9 @@ function FocusedInfo({ focus, rows }: HeroPartProps) {
 /** OK on a continue watching card plays at once, so the stream is made ready when focus rests on one. */
 function WarmRestingCard({ focus, items }: { focus: RestingFocus; items: BaseItem[] | undefined }) {
   const restingId = useRestingId(focus);
-  useWarmPlayback(items?.find(({ Id }) => Id === restingId), { delayMs: 0 });
+  const index = items?.findIndex(({ Id }) => Id === restingId) ?? -1;
+  useWarmPlayback(index >= 0 ? items?.[index] : undefined, { delayMs: 0 });
+  useWarmStreams(index >= 0 ? (items ?? []).filter((_, other) => Math.abs(other - index) === 1) : []);
   return null;
 }
 
