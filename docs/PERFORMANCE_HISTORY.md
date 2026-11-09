@@ -160,6 +160,26 @@ Reusing the layers raised this test's p50 from 13 ms to 23 ms compared with moun
 
 `ItemMeta` was one text view per fact and per separator, keyed by content, so every new title created fresh views at about 3 ms each on the UI thread. It is now a single text with the same spacing. The largest mount batch when focus comes to rest went from 42 to 20 ms, and the UI thread's CPU in the alternating test from 1590 to 1460 ms.
 
+### 8. Starting playback (kept)
+
+Timed from the press on the TV with temporary log lines, one or two runs each, so read these as sizes and not as exact values.
+
+Three changes:
+
+- The timeline takes the length from the library until the stream has opened.
+- A player that is already buffered starts when its first picture is up. Started earlier, its sound and clock ran ahead while the video had no surface yet, and the picture had to catch up.
+- `AssHandler.release()` runs on a background thread (in the `expo-video` patch). It frees the embedded fonts and takes seconds, and on the main thread it froze the app and held back the next player. It happened whenever a preloaded player for a file with ASS subtitles was dropped, such as when focus moved to another card.
+
+| | Before | After |
+|---|---:|---:|
+| Preloaded, press to first picture | 1036–1141 ms | 739–846 ms |
+| Preloaded, sound starts relative to the picture | 870 ms before | 30–60 ms after |
+| Pressed while preloading, press to known length | 2044 ms | 68 ms |
+| Pressed while preloading, press to first picture | 4042 ms | 2139 ms |
+| Main thread frozen when dropping a player with ASS | 1350 ms | under 100 ms |
+
+The rows pressed while preloading are one run each, of a 26 Mbit/s MP4 opened right after dropping a file with ASS subtitles. Files without ASS were never affected by the freeze: dropping one takes about 110 ms.
+
 ## What the frame time is made of
 
 The GPU is a Mali-G52. Both Mako and Wholphin redraw all of the 1920×1080 surface on every frame, even when only one row moves, and the display hardware composes the result, not the GPU.
@@ -192,4 +212,6 @@ CPU per frame on RenderThread is the same with and without the backdrop, 4.6 and
 - Hardware bitmaps for images, or a smaller hero backdrop, to shorten the texture upload.
 - Preloading the backdrops of neighbouring cards when focus rests.
 - Find out what fills Mako's Java heap, four times the size of Wholphin's.
+- The first player in a process stalls the main thread for about 700 ms, and costs about 1.2 s of start time without preloading. A second cold start in the same process takes 1.9 s instead of 3.1 s.
+- Preloading the next episode before the current one ends. Moving to it now always starts cold.
 - Details page rendered at once from the card's data, a disk cache for home, and `inlineRequires` for cold start.

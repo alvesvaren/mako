@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  expo-video@58.0.13: 171bceb8f64d3285cab38bf83d208e4848dd108454f8a419dba726a32089ebd8
+  expo-video@58.0.13: 324fef55190e837a209801da785ba6aec08f10c761465422a21351db20eb6573
 
 importers:
 
@@ -64,7 +64,7 @@ importers:
         version: 58.0.7(expo@58.0.23)(react-native-tvos@0.88.1-0)(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(supports-color@8.1.1)
       expo-video:
         specifier: ~58.0.13
-        version: 58.0.13(patch_hash=171bceb8f64d3285cab38bf83d208e4848dd108454f8a419dba726a32089ebd8)(expo@58.0.23)(react-native-tvos@0.88.1-0)(react@19.3.0)
+        version: 58.0.13(patch_hash=324fef55190e837a209801da785ba6aec08f10c761465422a21351db20eb6573)(expo@58.0.23)(react-native-tvos@0.88.1-0)(react@19.3.0)
       qrcode-generator:
         specifier: ^2.0.4
         version: 2.0.4
@@ -8604,7 +8604,7 @@ snapshots:
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.3.0(react@19.3.0))(react-native-tvos@0.88.1-0)(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.13.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native-tvos@0.88.1-0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
 
-  expo-video@58.0.13(patch_hash=171bceb8f64d3285cab38bf83d208e4848dd108454f8a419dba726a32089ebd8)(expo@58.0.23)(react-native-tvos@0.88.1-0)(react@19.3.0):
+  expo-video@58.0.13(patch_hash=324fef55190e837a209801da785ba6aec08f10c761465422a21351db20eb6573)(expo@58.0.23)(react-native-tvos@0.88.1-0)(react@19.3.0):
     dependencies:
       expo: 58.0.23(@babel/core@7.29.7(supports-color@8.1.1))(@expo/metro-runtime@58.0.17)(expo-router@58.0.30)(react-dom@19.3.0(react@19.3.0))(react-native-tvos@0.88.1-0)(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.13.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native-tvos@0.88.1-0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
       react: 19.3.0

@@ -49,15 +49,16 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e08
      }
  
    internal val firstFrameEventGenerator: FirstFrameEventGenerator
-@@ -417,6 +427,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -417,6 +427,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        player.removeListener(playerListener)
        player.removeAnalyticsListener(analyticsListener)
        player.release()
-+      assHandler.release()
++      // libass frees the embedded fonts here, which takes seconds on a TV, and the app is frozen if that is the main thread.
++      Thread { assHandler.release() }.apply { priority = Thread.MIN_PRIORITY }.start()
      }
      uncommittedSource = null
      commitedSource = null
-@@ -447,7 +458,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -447,7 +459,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      currentVideoTrack = null
  
      val newSource = uncommittedSource
