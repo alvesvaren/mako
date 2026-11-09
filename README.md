@@ -161,7 +161,26 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 ### expo-video is patched and built from source
 
-`patches/expo-video@58.0.13.patch` builds the ExoPlayer and MKV extractor in `expo-video` with ass-media, so libass renders ASS subtitles. SDK 58 links a prebuilt AAR that ignores the patch, so `package.json` lists `expo-video` under `expo.autolinking.android.buildFromSource`. Keep both when you upgrade `expo-video`.
+`patches/expo-video@58.0.13.patch` builds the ExoPlayer and MKV extractor in `expo-video` with [ass-media](https://github.com/peerless2012/libass-android), so libass renders ASS subtitles. SDK 58 links a prebuilt AAR that ignores the patch, so `package.json` lists `expo-video` under `expo.autolinking.android.buildFromSource`. Keep both when you upgrade `expo-video`.
+
+The patch touches four files in `expo-video/android`:
+
+| File | Change |
+|---|---|
+| `build.gradle` | Adds `io.github.peerless2012:ass-media` as an `api` dependency. |
+| `player/VideoPlayer.kt` | Creates an `AssHandler` that renders to Media3 cues, wraps the renderers factory in `AssRenderersFactory`, ties the handler to the player's lifetime, and passes it to the media source. |
+| `records/VideoSource.kt` | `toMediaSource` takes the ASS parser factory and handler, both optional. |
+| `utils/DataSourceUtils.kt` | With a handler, builds the media source factory with an MKV extractor that hands ASS headers, dialogue and embedded fonts to libass, and with the ASS subtitle parser. Without one it behaves as upstream. |
+
+Every argument it adds is optional, so expo-video's own callers keep compiling. Expect conflicts only where upstream changes these same functions.
+
+To carry the patch to a new `expo-video` version:
+
+1. `npx expo install expo-video`, then `pnpm patch expo-video@<new version>`. pnpm prints a folder to edit.
+2. Apply the old patch there: `patch -p1 -d <folder> < patches/expo-video@<old version>.patch`. Fix any rejected hunks by hand.
+3. `pnpm patch-commit <folder>`. pnpm writes the new patch file and adds it to `patchedDependencies` in `pnpm-workspace.yaml`. Remove the old version's entry there and delete its patch file, or pnpm fails on a patch for a version that is no longer installed.
+4. Commit the lockfile written by pnpm 11. pnpm 10 rejects its patch hashes, and CI installs with `--frozen-lockfile`.
+5. Build an APK and play a styled ASS file, such as an anime episode in MKV with embedded fonts. Check that signs keep their position and font, and that subtitles still render after a seek and after switching tracks.
 
 ### Run adb in the foreground under WSL
 
