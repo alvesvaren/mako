@@ -19,7 +19,7 @@ import { Timeline, type TimelineRef } from '@/components/player/timeline';
 import { TrackMenu } from '@/components/player/track-menu';
 import { useFade } from '@/hooks/motion';
 import { t } from '@/i18n';
-import { episodeLabel, resumeSeconds, type BaseItem } from '@/lib/jellyfin/api';
+import { episodeLabel, resumeSeconds, TICKS_PER_SECOND, type BaseItem } from '@/lib/jellyfin/api';
 import { libraryQueries, type Segment, type SegmentType } from '@/lib/jellyfin/library';
 import { playbackQueries, sessionQueries, type Stream } from '@/lib/jellyfin/playback';
 import { trickplayOf } from '@/lib/jellyfin/trickplay';
@@ -94,7 +94,7 @@ function playEpisode(episode: BaseItem) {
 }
 
 function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: number; item: BaseItem | undefined }) {
-  const { player, failure, retry } = usePlayer(stream, startSeconds);
+  const { player, failure, retry, onFirstFrame } = usePlayer(stream, startSeconds);
   usePlaybackReporting(player, stream, startSeconds);
   // Never fetched here: the info panel asks the server, and the badge corrects itself from that.
   const { data: live } = useQuery({ ...sessionQueries.transcoding(stream), enabled: false });
@@ -119,13 +119,15 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   // Every player starts at 1×, so the speed resets with the next episode.
   const { playbackRate } = useEvent(player, 'playbackRateChange', { playbackRate: 1 });
-  const { duration } = useEvent(player, 'sourceLoad', {
+  const { duration: loadedDuration } = useEvent(player, 'sourceLoad', {
     videoSource: null,
     duration: player.duration,
     availableVideoTracks: [],
     availableSubtitleTracks: [],
     availableAudioTracks: [],
   });
+  // The library knows the length seconds before the stream has opened.
+  const duration = loadedDuration || (item?.RunTimeTicks ?? 0) / TICKS_PER_SECOND;
   const scrub = useScrub(player, duration);
   // Memoised so the prefetch below runs once per item, not on every render.
   const trickplay = useMemo(() => trickplayOf(item, stream.mediaSourceId), [item, stream.mediaSourceId]);
@@ -267,7 +269,7 @@ function Player({ stream, startSeconds, item }: { stream: Stream; startSeconds: 
 
   return (
     <View style={styles.screen}>
-      <VideoView player={player} nativeControls={false} contentFit="contain" style={StyleSheet.absoluteFill} />
+      <VideoView player={player} nativeControls={false} contentFit="contain" style={StyleSheet.absoluteFill} onFirstFrameRender={onFirstFrame} />
 
       {tracks.overlay ? <SubtitleOverlay player={player} url={tracks.overlay} raised={chrome.mounted} /> : null}
 

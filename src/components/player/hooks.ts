@@ -12,17 +12,39 @@ const REPORT_MS = 10_000;
 /** A failure this soon after reopening the stream is not retried: the stream itself is broken. */
 const RECOVER_COOLDOWN_MS = 15_000;
 
+/** A buffered player whose picture never arrives starts after this long anyway. */
+const FIRST_FRAME_TIMEOUT_MS = 1500;
+
 /**
  * Adopts the player preloaded for this stream (or creates one), starts it, and releases it on unmount.
  * `failure` is set once recovery has given up; `retry` reopens the stream where it stopped.
+ *
+ * A player that is already buffered waits for `onFirstFrame`, from the VideoView. Started before the
+ * video has a surface, its sound and clock run ahead and the picture has to catch up, which delays
+ * the picture and starts it after the sound.
  */
 export function usePlayer(stream: Stream, startSeconds: number) {
   const [player] = useState(() => takePlayer(stream, startSeconds));
+  const startTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    player.play();
-    return () => player.release();
+    if (player.status === 'readyToPlay') {
+      startTimer.current = setTimeout(() => {
+        startTimer.current = undefined;
+        player.play();
+      }, FIRST_FRAME_TIMEOUT_MS);
+    } else player.play();
+    return () => {
+      clearTimeout(startTimer.current);
+      player.release();
+    };
   }, [player]);
-  return { player, ...useRecovery(player, stream) };
+  const onFirstFrame = () => {
+    if (startTimer.current === undefined) return;
+    clearTimeout(startTimer.current);
+    startTimer.current = undefined;
+    player.play();
+  };
+  return { player, onFirstFrame, ...useRecovery(player, stream) };
 }
 
 function reopen(player: VideoPlayer, stream: Stream) {
