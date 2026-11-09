@@ -21,6 +21,8 @@ function estimate({ time, at, playing, rate }: Anchor) {
  * Follows playback time between the player's time reports. Reading `currentTime` directly blocks on
  * the UI thread, too costly ten times a second on the TV.
  */
+// The React Compiler skips this hook: it writes to a state object as if it were a ref.
+/* eslint-disable react-hooks/immutability -- state used as a mutable box, written from player events */
 function usePlaybackAnchor(player: VideoPlayer) {
   // Lazily, so the blocking read happens once rather than on every render.
   const [anchor] = useState<{ current: Anchor }>(() => ({
@@ -37,6 +39,7 @@ function usePlaybackAnchor(player: VideoPlayer) {
   });
   return anchor;
 }
+/* eslint-enable react-hooks/immutability */
 
 function useCueText(player: VideoPlayer, cues: Cue[] | undefined) {
   const anchor = usePlaybackAnchor(player);

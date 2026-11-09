@@ -98,6 +98,7 @@ export function useTracks(player: VideoPlayer, { tracks }: Stream, seriesId: str
     if (!selection) return;
     const audio = tracks.audio.find(({ index }) => index === selection.audio);
     const audioTrack = audio && playerTrackFor(audio, tracks.audio, player.availableAudioTracks);
+    // eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this
     if (audioTrack) player.audioTrack = audioTrack;
     const subtitle = tracks.subtitles.find(({ index }) => index === selection.subtitle);
     const inPlayer = tracks.subtitles.filter(({ url }) => !url);
@@ -108,6 +109,7 @@ export function useTracks(player: VideoPlayer, { tracks }: Stream, seriesId: str
   // A preloaded player may have loaded before this subscribed; a new choice applies at once.
   useEffect(() => {
     if (player.status === 'readyToPlay') apply();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `apply` is new every render; the selection is what changes
   }, [player, selection?.audio, selection?.subtitle]);
 
   const select = (kind: 'audio' | 'subtitle', track: Track | null) => {
@@ -208,6 +210,7 @@ export function useScrub(player: VideoPlayer, duration: number) {
   };
 
   const seek = (to: number) => {
+    // eslint-disable-next-line react-hooks/immutability -- expo-video takes commands as property writes, so the React Compiler skips this
     player.currentTime = to;
     sought.current = to;
     clearTimeout(arriveTimer.current);

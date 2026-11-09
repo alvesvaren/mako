@@ -7,7 +7,6 @@ import { libraryQueries } from '@/lib/jellyfin/library';
 import {
   formatAirDay,
   formatDay,
-  nextEpisode,
   pendingEpisodes,
   seasonEntries,
   seerrQueries,

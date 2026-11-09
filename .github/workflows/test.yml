@@ -1,6 +1,6 @@
 name: Test
 
-# Typecheck and tests only: a full Android build takes far longer and runs once a change lands on main.
+# Typecheck, lint and tests only: a full Android build takes far longer and runs once a change lands on main.
 on:
   pull_request:
 
@@ -29,6 +29,9 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
 
       - name: Test
         run: pnpm test

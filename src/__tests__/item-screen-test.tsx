@@ -4,12 +4,12 @@ import { router } from 'expo-router';
 import { describe, expect, it } from 'vitest';
 
 import ItemScreen from '@/app/item/[id]';
-import { useMockJellyfin } from '@test/jellyfin';
+import { setupMockJellyfin } from '@test/jellyfin';
 import { native } from '@test/native';
 import { cardIn, cardsIn, renderScreen } from '@test/render';
 
 /** A title's page against the mock Jellyfin and its made-up library (scripts/mock-jellyfin/catalog.ts). */
-const server = useMockJellyfin();
+const server = setupMockJellyfin();
 
 function open(name: string) {
   native().routeParams = { id: server.find(name).Id };

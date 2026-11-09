@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import Login from '@/app/login';
 import { getSession } from '@/lib/session';
-import { useMockJellyfin } from '@test/jellyfin';
+import { setupMockJellyfin } from '@test/jellyfin';
 import { renderScreen } from '@test/render';
 
 /** Signing another user in through Quick Connect, against the mock Jellyfin. Nobody approves until a test does. */
-const server = useMockJellyfin({ approveAfterMs: Number.POSITIVE_INFINITY });
+const server = setupMockJellyfin({ approveAfterMs: Number.POSITIVE_INFINITY });
 
 /** Continues with the server already in use, which the address field starts with. */
 async function startQuickConnect() {
