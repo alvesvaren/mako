@@ -180,6 +180,28 @@ Three changes:
 
 The rows pressed while preloading are one run each, of a 26 Mbit/s MP4 opened right after dropping a file with ASS subtitles. Files without ASS were never affected by the freeze: dropping one takes about 110 ms.
 
+### 9. Starting without a preload (kept)
+
+What a start consists of, for a 26 Mbit/s title and no preload, in the order it happens: negotiating the stream 150–250 ms, opening the connection 100–190 ms, reading the container's index 0.7 s for MKV (610 kB of Cues) and 1.2 s for MP4 (3 MB `moov`), video decoder and audio output about 0.65 s.
+
+Two changes:
+
+- libass made fontconfig scan every system font for each player that opened a file with ASS subtitles, which 88 of the 137 titles have. Fontconfig now gets a cache directory (in the `expo-video` patch). The scan took about 2.1 s and now takes about 30 ms.
+- Focus resting on a card in Continue watching also negotiates the streams of the cards beside it, so moving there and pressing skips that step.
+
+| A title with ASS and 3 fonts, no preload | Before | After |
+|---|---:|---:|
+| First playback in the process, screen to playing | 5.2 s | 2.9 s |
+| Later playback in the same process | 3.8 s | 1.8 s |
+
+One or two runs each. The first playback after the cache was created took 3.5 s.
+
+Tested and rejected:
+
+- **Two preloaded players at once.** The TV lists 16 HEVC decoder instances, but the second player waited for its decoder until the first was released, over 5 s. Starting it took 3.2 s, slower than without a preload. Memory was no obstacle: about 9 MB more.
+
+What remains the largest cost is a file's embedded fonts. They sit first in the file and have to be read before anything else: one episode of Oshi no Ko has 56 MB in 33 fonts, which takes 6.4 s of a 10.7 s start at about 9 MB/s.
+
 ## What the frame time is made of
 
 The GPU is a Mali-G52. Both Mako and Wholphin redraw all of the 1920×1080 surface on every frame, even when only one row moves, and the display hardware composes the result, not the GPU.
@@ -214,4 +236,6 @@ CPU per frame on RenderThread is the same with and without the backdrop, 4.6 and
 - Find out what fills Mako's Java heap, four times the size of Wholphin's.
 - The first player in a process stalls the main thread for about 700 ms, and costs about 1.2 s of start time without preloading. A second cold start in the same process takes 1.9 s instead of 3.1 s.
 - Preloading the next episode before the current one ends. Moving to it now always starts cold.
+- Skipping a file's embedded fonts with a seek and fetching them from Jellyfin's attachments API instead, in the background and cached by font, so that the episodes of a season share them.
+- Preloading without a video decoder, for more than one title at a time.
 - Details page rendered at once from the card's data, a disk cache for home, and `inlineRequires` for cold start.

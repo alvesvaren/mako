@@ -12,7 +12,7 @@ index 3521ccaa234030423f9429ba724970845c2771f7..30e470233826c01eadb50a1577f3f7d0
    def fragment_version = "1.8.9"
    implementation "androidx.fragment:fragment:$fragment_version"
 diff --git a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
-index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e0803f01e79 100644
+index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a72a7376d 100644
 --- a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 +++ b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 @@ -19,6 +19,11 @@ import androidx.media3.common.util.UnstableApi
@@ -27,10 +27,39 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e08
  import androidx.media3.exoplayer.analytics.AnalyticsListener
  import androidx.media3.exoplayer.hls.HlsManifest
  import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-@@ -74,8 +79,12 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -58,6 +63,24 @@ import java.lang.ref.WeakReference
+ import kotlin.time.DurationUnit
+ 
+ // https://developer.android.com/guide/topics/media/media3/getting-started/migration-guide#improvements_in_media3
++/**
++ * Without a cache directory fontconfig scans every system font again for each player that opens a
++ * file with ASS subtitles, which takes seconds on a TV. Set once, before libass reads it.
++ */
++private object FontCache {
++  private var done = false
++
++  @Synchronized
++  fun setUp(context: Context) {
++    if (done) return
++    done = true
++    val config = java.io.File(context.cacheDir, "fonts.conf")
++    val cache = java.io.File(context.cacheDir, "fontconfig")
++    config.writeText("<?xml version=\"1.0\"?><fontconfig><dir>/system/fonts</dir><cachedir>${cache.path}</cachedir></fontconfig>")
++    android.system.Os.setenv("FONTCONFIG_FILE", config.path, true)
++  }
++}
++
+ @UnstableApi
+ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSource?, playerBuilderOptions: expo.modules.video.records.PlayerBuilderOptions? = null) : AutoCloseable, SharedObject(appContext), IntervalUpdateEmitter {
+   // This improves the performance of playing DRM-protected content
+@@ -74,8 +97,16 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
    val audioTracks: VideoPlayerAudioTracks = VideoPlayerAudioTracks(this)
    val trackSelector = DefaultTrackSelector(context)
  
++  init {
++    FontCache.setUp(context)
++  }
++
 +  // Renders ASS/SSA with libass into Media3 cues, keeping styling, positioning and embedded fonts.
 +  val assHandler = AssHandler(AssRenderType.CUES, AssHandlerConfig())
 +  val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
@@ -41,7 +70,7 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e08
      .apply {
        setLooper(context.mainLooper)
        setLoadControl(loadControl)
-@@ -90,6 +99,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -90,6 +121,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        playerBuilderOptions?.videoChangeFrameRateStrategy?.let {
          videoChangeFrameRateStrategy = it.toMedia3Strategy()
        }
@@ -49,7 +78,7 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e08
      }
  
    internal val firstFrameEventGenerator: FirstFrameEventGenerator
-@@ -417,6 +427,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -417,6 +449,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        player.removeListener(playerListener)
        player.removeAnalyticsListener(analyticsListener)
        player.release()
@@ -58,7 +87,7 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b000944bfd0cd6ce5db9bd2494ed0e08
      }
      uncommittedSource = null
      commitedSource = null
-@@ -447,7 +459,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -447,7 +481,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      currentVideoTrack = null
  
      val newSource = uncommittedSource
