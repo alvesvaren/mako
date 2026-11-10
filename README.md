@@ -168,7 +168,7 @@ The patch touches four files in `expo-video/android`:
 | File | Change |
 |---|---|
 | `build.gradle` | Adds `io.github.peerless2012:ass-media` as an `api` dependency. |
-| `player/VideoPlayer.kt` | Creates an `AssHandler` that renders to Media3 cues, wraps the renderers factory in `AssRenderersFactory`, ties the handler to the player's lifetime, and passes it to the media source. |
+| `player/VideoPlayer.kt` | Creates an `AssHandler` that renders to Media3 cues, wraps the renderers factory in `AssRenderersFactory`, ties the handler to the player's lifetime, frees it on a background thread because that takes seconds, gives fontconfig a cache directory so that it does not scan the system fonts for every player, and passes it to the media source. |
 | `records/VideoSource.kt` | `toMediaSource` takes the ASS parser factory and handler, both optional. |
 | `utils/DataSourceUtils.kt` | With a handler, builds the media source factory with an MKV extractor that hands ASS headers, dialogue and embedded fonts to libass, and with the ASS subtitle parser. Without one it behaves as upstream. |
 
