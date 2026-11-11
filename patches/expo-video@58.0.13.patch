@@ -15,10 +15,10 @@ index 3521ccaa234030423f9429ba724970845c2771f7..46f6255f16f1a8d57996aeba9e197f93
    implementation "androidx.fragment:fragment:$fragment_version"
 diff --git a/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt b/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt
 new file mode 100644
-index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2d792cdb4
+index 0000000000000000000000000000000000000000..eaa03c394a455e8d4ae62e51a516a1fcdfc161b8
 --- /dev/null
 +++ b/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,486 @@
 +package expo.modules.video
 +
 +import android.app.ActivityManager
@@ -27,7 +27,6 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +import android.opengl.GLES20
 +import android.os.Handler
 +import android.os.HandlerThread
-+import android.os.SystemClock
 +import android.util.Log
 +import androidx.annotation.OptIn
 +import androidx.media3.common.C
@@ -72,11 +71,17 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +/** How long rendering leaves libass to the loader when the loader waited for it. */
 +private const val LOADER_YIELD_MS = 10L
 +
++/**
++ * How far from a frame's time libass may render its image. Frame-exact typesetting puts its changes between frames,
++ * well clear of them, so an image this close to its frame is the one the frame should show.
++ */
++private const val MAX_SKEW_US = 2_000L
++
++/** Until the frame period is known. */
++private const val DEFAULT_FRAME_PERIOD_US = 1_000_000.0 / 24
++
 +/** A step between two frames longer than this is a seek. */
 +private const val MAX_FRAME_GAP_US = 1_000_000L
-+
-+/** How long the first frame after a seek waits for its subtitles. Paused, no later frame would show them. */
-+private const val FIRST_FRAME_WAIT_MS = 300L
 +
 +/** Before anything else on a timeline. */
 +private const val NEVER = Long.MIN_VALUE / 2
@@ -125,7 +130,6 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +class AssSubtitleEffect(context: Context, private val assHandler: AssHandler) : GlEffect, Player.Listener {
 +  private lateinit var player: ExoPlayer
 +
-+
 +  /** What libass draws from [timeUs] until the next sample, as textures of the GL contexts numbered [contexts]. */
 +  private class Sample(val timeUs: Long, val images: Array<AssTex>, val generation: Int, val contexts: Int) {
 +    var bytes = images.sumOf { it.w * it.h }
@@ -144,7 +148,11 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +  private val renderer = Handler(HandlerThread("AssRender").apply { start() }.looper)
 +
 +  @Volatile private var framePtsUs = 0L
-+  @Volatile private var framePeriodUs = 41_708L
++  /** Microseconds between frames: from the video's frame rate, or else measured. Kept exact, since libass renders up to [LOOKAHEAD_US] ahead on this grid. */
++  @Volatile private var framePeriodUs = DEFAULT_FRAME_PERIOD_US
++  @Volatile private var nominalPeriodUs = 0.0
++  /** How far ahead the measured frame period is good for [MAX_SKEW_US]. */
++  @Volatile private var periodReachUs = Long.MAX_VALUE
 +  @Volatile private var bufferedUs = 0L
 +  @Volatile private var renderedUntilUs = NEVER
 +  @Volatile private var renderMaxUs = 0L
@@ -165,6 +173,7 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +  private val pollBuffered = object : Runnable {
 +    override fun run() {
 +      bufferedUs = player.bufferedPosition * 1000
++      nominalPeriodUs = player.videoFormat?.frameRate?.takeIf { it > 0 }?.let { 1_000_000.0 / it } ?: 0.0
 +      main.postDelayed(this, BUFFERED_POLL_MS)
 +    }
 +  }
@@ -208,12 +217,23 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +  fun attach(player: ExoPlayer) {
 +    this.player = player
 +    main.post {
-+      // An empty list now lets the effect be set once playback has started.
-+      player.setVideoEffects(emptyList())
 +      player.addListener(this)
 +      pollBuffered.run()
 +    }
-+    assHandler.renderCallback = { main.post(::update) }
++    assHandler.renderCallback = { main.post(::restart) }
++  }
++
++  /**
++   * Whether the source about to be prepared goes through the effect: one with ASS subtitles, shown or not, as they
++   * may be switched on later. Other video keeps the direct path to the screen, and with it HDR. Call before the
++   * player is given the source. Media3 fails when the effects change under a running decoder, so the player is
++   * stopped first if they do.
++   */
++  fun use(assSubtitles: Boolean) {
++    if (assSubtitles == enabled) return
++    enabled = assSubtitles
++    if (player.playbackState != Player.STATE_IDLE) player.stop()
++    player.setVideoEffects(if (assSubtitles) listOf(this) else emptyList())
 +  }
 +
 +  fun release() {
@@ -224,19 +244,9 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    renderer.looper.quitSafely()
 +  }
 +
-+  override fun onTracksChanged(tracks: Tracks) = update()
++  override fun onTracksChanged(tracks: Tracks) = restart()
 +
-+  override fun onVideoSizeChanged(videoSize: VideoSize) = flush()
-+
-+  /** Sends the video through the effect while an ASS track is selected, and only then: it costs the direct path to the screen. */
-+  private fun update() {
-+    val selected = assHandler.track != null
-+    if (selected != enabled) {
-+      enabled = selected
-+      player.setVideoEffects(if (selected) listOf(this) else emptyList())
-+    }
-+    flush()
-+  }
++  override fun onVideoSizeChanged(videoSize: VideoSize) = restart()
 +
 +  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
 +    // Called in the GL context that processes the video. The render thread gets one that shares its textures.
@@ -250,7 +260,7 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +        renderContexts = number
 +      }
 +    }
-+    flush()
++    restart()
 +    if (debug) Log.d(TAG, "program hdr=$useHdr")
 +    return Program(useHdr)
 +  }
@@ -260,8 +270,8 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    post(step)
 +  }
 +
-+  /** Throws away everything rendered and starts over at the current frame. */
-+  private fun flush() {
++  /** Throws away everything rendered and starts over at the current frame. Not `flush`, which inside [Program] is Media3's. */
++  private fun restart() {
 +    generation.incrementAndGet()
 +    renderer.schedule()
 +  }
@@ -283,13 +293,13 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    val period = framePeriodUs
 +    // The frames that pass while one renders. When libass is slower than the video, it skips this far ahead, and
 +    // the subtitles change less often but each time on the right frame.
-+    val behind = (minOf(lastRenderUs, MAX_SKIP_US) + period / 2) / period
-+    val ahead = (Math.floorDiv(renderedUntilUs - pts + period / 2, period) + 1).coerceAtLeast(0)
++    val behind = Math.round(minOf(lastRenderUs, MAX_SKIP_US) / period)
++    val ahead = (Math.floor((renderedUntilUs - pts) / period + 0.5).toLong() + 1).coerceAtLeast(0)
 +    // Starting over, the frame on screen comes first, late or not: paused, no other frame will follow.
 +    val frame = if (renderedUntilUs == NEVER) 0 else maxOf(behind, ahead)
-+    val timeUs = pts + frame * period
++    val timeUs = pts + Math.round(frame * period)
 +    if (frame > ahead && renderedUntilUs != NEVER) skipped += frame - ahead
-+    val full = timeUs > minOf(pts + LOOKAHEAD_US, bufferedUs - UNLOADED_MARGIN_US) || queuedBytes.get() > maxQueuedBytes
++    val full = timeUs > minOf(pts + minOf(LOOKAHEAD_US, periodReachUs), bufferedUs - UNLOADED_MARGIN_US) || queuedBytes.get() > maxQueuedBytes
 +    // The frame on screen is rendered whatever the limits say.
 +    if (full && frame > behind) return
 +
@@ -299,7 +309,7 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    lock.withLock {
 +      val start = System.nanoTime()
 +      // libass-android uploads each image as a texture in this thread's context.
-+      result = render.renderFrame(timeUs / 1000, AssTexType.TEXTURE)
++      result = render.renderFrame((timeUs + 500) / 1000, AssTexType.TEXTURE)
 +      lastRenderUs = (System.nanoTime() - start) / 1000
 +      contended = lock.hasQueuedThreads()
 +    }
@@ -358,6 +368,12 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    private var frames = 0
 +    private var uncovered = 0
 +    private var maxLateUs = 0L
++    private var maxSkewUs = 0L
++    private var anchorPtsUs = 0L
++    private var anchorFrames = 0
++    private var minStepUs = Long.MAX_VALUE
++    private var maxStepUs = 0L
++    private var lastDueUs = NEVER
 +    private var maxDrawUs = 0L
 +
 +    override fun configure(inputWidth: Int, inputHeight: Int): Size {
@@ -371,10 +387,34 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +      val presentationTimeUs = frameTimeUs + (frameOriginUs.takeUnless { it == C.TIME_UNSET } ?: 0)
 +      val sinceLast = presentationTimeUs - framePtsUs
 +      val seeked = sinceLast !in 0..MAX_FRAME_GAP_US
-+      if (!seeked && sinceLast > 0) framePeriodUs = sinceLast
++      // Timestamps in Matroska are whole milliseconds, so the step between two frames alternates, 41 and 42 ms at
++      // 23.976 fps. Ten seconds ahead, the step of one pair would be frames off.
++      if (seeked) {
++        anchorPtsUs = presentationTimeUs
++        anchorFrames = 0
++        minStepUs = Long.MAX_VALUE
++        maxStepUs = 0
++      } else if (sinceLast > 0) {
++        anchorFrames++
++        minStepUs = minOf(minStepUs, sinceLast)
++        maxStepUs = maxOf(maxStepUs, sinceLast)
++      }
++      val nominal = nominalPeriodUs
++      if (nominal > 0) {
++        framePeriodUs = nominal
++        periodReachUs = Long.MAX_VALUE
++      } else if (anchorFrames > 0) {
++        // The average over all frames since the last seek. Rounded timestamps leave it off by at most their spread
++        // over the frames counted, which grows into an error at each frame rendered ahead.
++        framePeriodUs = (presentationTimeUs - anchorPtsUs).toDouble() / anchorFrames
++        val spreadUs = maxStepUs - minStepUs
++        periodReachUs = if (spreadUs == 0L) Long.MAX_VALUE else (MAX_SKEW_US * anchorFrames / spreadUs * framePeriodUs).toLong()
++      } else {
++        framePeriodUs = DEFAULT_FRAME_PERIOD_US
++        periodReachUs = 0
++      }
 +      framePtsUs = presentationTimeUs
-+      if (seeked) flush() else renderer.schedule()
-+      if (seeked) awaitRendered(presentationTimeUs)
++      if (seeked) restart() else renderer.schedule()
 +      if (renderedUntilUs < presentationTimeUs - framePeriodUs / 2) uncovered++
 +
 +      GLES20.glDisable(GLES20.GL_BLEND)
@@ -424,9 +464,13 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +        if (sample.generation == now) timeline.add(sample) else free(sample)
 +        maxLateUs = maxOf(maxLateUs, ptsUs - sample.timeUs)
 +      }
-+      val dueUs = ptsUs + framePeriodUs / 2
++      val dueUs = ptsUs + Math.round(framePeriodUs / 2)
 +      while (timeline.size > 1 && timeline[1].timeUs <= dueUs) free(timeline.removeFirst())
-+      return timeline.first()
++      val shown = timeline.first()
++      // How far the time libass rendered is from this frame's, for a change rendered before its frame.
++      if (debug && shown.timeUs > lastDueUs) maxSkewUs = maxOf(maxSkewUs, Math.abs(ptsUs - shown.timeUs))
++      lastDueUs = dueUs
++      return shown
 +    }
 +
 +    /** Deletes the textures of [sample], unless they went with an earlier GL context. */
@@ -435,11 +479,6 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +      sample.bytes = 0
 +      if (sample.contexts != contextNumber) return
 +      GLES20.glDeleteTextures(sample.images.size, IntArray(sample.images.size) { sample.images[it].tex }, 0)
-+    }
-+
-+    private fun awaitRendered(ptsUs: Long) {
-+      val deadline = SystemClock.uptimeMillis() + FIRST_FRAME_WAIT_MS
-+      while ((renderGeneration != generation.get() || renderedUntilUs < ptsUs) && SystemClock.uptimeMillis() < deadline) Thread.sleep(2)
 +    }
 +
 +    override fun release() {
@@ -453,12 +492,13 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +    private fun logStats(ptsUs: Long) {
 +      Log.d(
 +        TAG,
-+        "ptsMs=${ptsUs / 1000} frames=$frames uncovered=$uncovered skipped=$skipped maxLateMs=${maxLateUs / 1000} maxDrawMs=${maxDrawUs / 1000} " +
++        "ptsMs=${ptsUs / 1000} frames=$frames uncovered=$uncovered skipped=$skipped maxLateMs=${maxLateUs / 1000} maxSkewUs=$maxSkewUs periodUs=${"%.2f".format(framePeriodUs)} nominalUs=${"%.2f".format(nominalPeriodUs)} maxDrawMs=${maxDrawUs / 1000} " +
 +          "maxRenderMs=${renderMaxUs / 1000} leadMs=${(renderedUntilUs - ptsUs) / 1000} queuedKb=${queuedBytes.get() / 1024} size=${width}x$height"
 +      )
 +      frames = 0
 +      uncovered = 0
 +      maxLateUs = 0
++      maxSkewUs = 0
 +      maxDrawUs = 0
 +      renderMaxUs = 0
 +      skipped = 0
@@ -466,7 +506,7 @@ index 0000000000000000000000000000000000000000..d1cc05c5ddabdb36c0a383450142a5e2
 +  }
 +}
 diff --git a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
-index 7ccce9681477328701755792fdc3bab09b428e30..b807a73dc32826d3ff796388133d9e86c6ddeba6 100644
+index 7ccce9681477328701755792fdc3bab09b428e30..9380ba79dcb996c6bd64edcdb408b5406712f2ca 100644
 --- a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 +++ b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 @@ -19,6 +19,11 @@ import androidx.media3.common.util.UnstableApi
@@ -556,7 +596,7 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b807a73dc32826d3ff796388133d9e86
      }
      uncommittedSource = null
      commitedSource = null
-@@ -447,7 +489,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -447,9 +489,10 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      currentVideoTrack = null
  
      val newSource = uncommittedSource
@@ -564,9 +604,12 @@ index 7ccce9681477328701755792fdc3bab09b428e30..b807a73dc32826d3ff796388133d9e86
 +    val mediaSource = newSource?.toMediaSource(context, assSubtitleParserFactory, assHandler)
  
      mediaSource?.let {
++      assSubtitles.use(newSource.assSubtitles)
        player.setMediaSource(it)
+       player.prepare()
+       commitedSource = newSource
 diff --git a/android/src/main/java/expo/modules/video/records/VideoSource.kt b/android/src/main/java/expo/modules/video/records/VideoSource.kt
-index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..e47f99aca9032e48e9f335a6a58f1d051d022410 100644
+index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..61158036833f64dc5b6361d11b6798c72025b76e 100644
 --- a/android/src/main/java/expo/modules/video/records/VideoSource.kt
 +++ b/android/src/main/java/expo/modules/video/records/VideoSource.kt
 @@ -16,6 +16,8 @@ import expo.modules.kotlin.records.Field
@@ -578,7 +621,17 @@ index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..e47f99aca9032e48e9f335a6a58f1d05
  import expo.modules.video.enums.ContentType
  import java.io.Serializable
  import expo.modules.kotlin.types.OptimizedRecord
-@@ -44,9 +46,13 @@ class VideoSource(
+@@ -28,7 +30,8 @@ class VideoSource(
+   @Field var metadata: VideoMetadata? = null,
+   @Field var headers: Map<String, String>? = null,
+   @Field var useCaching: Boolean = false,
+-  @Field val contentType: ContentType = ContentType.AUTO
++  @Field val contentType: ContentType = ContentType.AUTO,
++  @Field val assSubtitles: Boolean = false
+ ) : Record, Serializable {
+   private fun toMediaId(): String {
+     return "uri:${this.uri}" +
+@@ -44,9 +47,13 @@ class VideoSource(
        "ContentType:${this.contentType.value}"
    }
  
@@ -651,3 +704,41 @@ index 0f1207c76c98b17ad835843f9ae5d15951206a81..3016344821e4784ce37765ca69ef31a6
    )
    val mediaItem = videoSource.toMediaItem(context)
    return mediaSourceFactory.createMediaSource(mediaItem)
+diff --git a/build/VideoPlayer.types.d.ts b/build/VideoPlayer.types.d.ts
+index cd40efa277a1525d48e3c3c5ab5e7fa9c63a97b9..816024bfc791eb2110f0b4b877ae089992c99888 100644
+--- a/build/VideoPlayer.types.d.ts
++++ b/build/VideoPlayer.types.d.ts
+@@ -361,6 +361,14 @@ export type VideoSourceObject = {
+      * @platform ios
+      */
+     contentType?: ContentType;
++
++    /**
++     * Whether the source has ASS or SSA subtitles in the container. The player then draws its video through libass
++     * on the GPU from the start, which costs HDR and the TV's own video path, whether the subtitles are shown or not.
++     * @default false
++     * @platform android
++     */
++    assSubtitles?: boolean;
+ };
+ /**
+  * Contains information about any errors that the player encountered during the playback
+diff --git a/src/VideoPlayer.types.ts b/src/VideoPlayer.types.ts
+index 07a2cdf7ca129d069102d05071713d5aa4db5004..4e415bd0d4e307a4fd5094b7be0497fc7ac46991 100644
+--- a/src/VideoPlayer.types.ts
++++ b/src/VideoPlayer.types.ts
+@@ -419,6 +419,14 @@ export type VideoSourceObject = {
+    * @platform ios
+    */
+   contentType?: ContentType;
++
++  /**
++   * Whether the source has ASS or SSA subtitles in the container. The player then draws its video through libass
++   * on the GPU from the start, which costs HDR and the TV's own video path, whether the subtitles are shown or not.
++   * @default false
++   * @platform android
++   */
++  assSubtitles?: boolean;
+ };
+ 
+ /**

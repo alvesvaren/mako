@@ -163,14 +163,14 @@ adb install -r android/app/build/outputs/apk/release/app-release.apk
 
 `patches/expo-video@58.0.13.patch` builds the ExoPlayer and MKV extractor in `expo-video` with [ass-media](https://github.com/peerless2012/libass-android), so libass renders ASS subtitles. SDK 58 links a prebuilt AAR that ignores the patch, so `package.json` lists `expo-video` under `expo.autolinking.android.buildFromSource`. Keep both when you upgrade `expo-video`.
 
-The patch touches five files in `expo-video/android`:
+The patch touches five files in `expo-video/android`, and the `VideoSource` type in `src/VideoPlayer.types.ts` and its build:
 
 | File | Change |
 |---|---|
 | `build.gradle` | Adds `io.github.peerless2012:ass-media` as an `api` dependency, and `ass-kt` and `media3-effect` for the subtitle effect. |
 | `player/VideoPlayer.kt` | Creates an `AssHandler` and the `AssSubtitleEffect` that draws its subtitles, wraps the renderers factory in `AssRenderersFactory`, ties the handler to the player's lifetime, frees it on a background thread because that takes seconds, gives fontconfig a cache directory so that it does not scan the system fonts for every player, and passes it to the media source. |
-| `AssSubtitleEffect.kt` | New. A Media3 video effect that renders libass subtitles ahead of playback and draws them into the video frames. It is only in the video's path while an ASS track is selected. `docs/PERFORMANCE_HISTORY.md` describes how. |
-| `records/VideoSource.kt` | `toMediaSource` takes the ASS parser factory and handler, both optional. |
+| `AssSubtitleEffect.kt` | New. A Media3 video effect that renders libass subtitles ahead of playback and draws them into the video frames. It is only in the video's path for a source with ASS subtitles. `docs/PERFORMANCE_HISTORY.md` describes how. |
+| `records/VideoSource.kt` | Adds `assSubtitles`, set by Mako when the stream has ASS or SSA subtitles in the container. `toMediaSource` takes the ASS parser factory and handler, both optional. |
 | `utils/DataSourceUtils.kt` | With a handler, builds the media source factory with an MKV extractor that hands ASS headers, dialogue and embedded fonts to libass, and with the ASS subtitle parser. Without one it behaves as upstream. |
 
 ass-kt 0.5.1 ships a `libass.so` compiled without optimisation, which makes heavy typesetting about four times slower. `modules/mako-libass` holds our own build of the same sources for 32- and 64-bit ARM, made by `scripts/build-libass.sh`, and `packagingOptions.pickFirst` in `app.json` lets the app package it in place of the AAR's. Rebuild it when the ass-media version in the patch changes, and remove the module once upstream ships an optimised library.

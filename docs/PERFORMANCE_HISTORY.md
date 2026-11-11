@@ -287,14 +287,17 @@ On the TV, subtitles in a layer of their own were about 250 ms ahead of the vide
 
 - ass-media has such a mode, `EFFECTS_OPEN_GL`. It renders in step with the video, so it fell behind in the phone scene, and it multiplies alpha twice, which showed as a border around soft edges.
 - Media3 times the frames it gives an effect from the position where the video renderer started. A renderer of no samples catches that position and adds it back.
-- The effect is set only while an ASS track is selected. Other video keeps the direct path to the screen.
+- The effect is set before the player is prepared, for a source with ASS subtitles in the container, shown or not. Media3 fails when effects change under a running decoder, so the source tells the player up front: Mako sets `assSubtitles` from the streams Jellyfin lists. Other video keeps the direct path to the screen.
 
 Same scene, one run, with our libass: 0 of 480 frames not rendered in time, 4 skipped, nothing late, and at most 12 ms to draw the subtitles of a frame. Seen on the TV: in time and matching in colour.
 
+Libass renders each frame's image at that frame's time, ahead of it, so it has to know the frame times to come. Matroska stores timestamps in whole milliseconds, so the step between frames alternates between 41 and 42 ms at 23.976 fps. Taking one step as the period put the image up to 21 ms from its frame, measured on the TV. The typesetting in *Plan* changes 15–30 ms before each frame, so the image often belonged to the frame before: subtitles a frame late. The period is now the frame rate when Media3 knows it, or else the average step since the last seek. Rendering ahead stops where the average is too uncertain to stay within 2 ms. The image is now 1–3 ms from its frame.
+
 What it costs:
 
-- With an ASS track, video is composed by the GPU as graphics and no longer gets the TV's picture processing.
-- Paused, a change of subtitle track shows at the next frame.
+- For a source with ASS, video is composed by the GPU as graphics and no longer gets the TV's picture processing, also with subtitles off.
+- Paused, a change of subtitle track shows at the next frame. So do the subtitles of the first frame after a seek when libass has not rendered them yet.
+- Starting right before heavy typesetting leaves no time to render ahead. From 4:49, two seconds before the sign at 4:51, 74 of the first 240 frames had no subtitles rendered in time.
 - **HDR becomes SDR.** With the effect forced on for titles without ASS, one run each of an HDR10 title (3840×1606) and a Dolby Vision title with an HDR10 layer (3840×2160): Media3 creates the effect with `hdr=false` and the compositor gets sRGB. In a screenshot the Dolby Vision title looks washed out. Without an ASS track, HDR is untouched.
 - **4K holds its frame rate.** In the same two runs all 240 frames of each 10 s arrived, and the effect took 4–13 ms a frame. libass at 4K was not measured, as those titles have no ASS.
 

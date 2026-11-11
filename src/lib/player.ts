@@ -18,7 +18,18 @@ const keyOf = (stream: Stream) => stream.playSessionId ?? stream.uri;
 
 let warm: { key: string; player: VideoPlayer } | null = null;
 
-export const sourceOf = ({ uri, headers, contentType }: Stream) => ({ uri, headers, contentType });
+const ASS_CODECS = new Set(['ass', 'ssa']);
+
+/**
+ * What the player opens. A stream with ASS subtitles in the container is drawn through libass from the start,
+ * since the player cannot change that once playing.
+ */
+export const sourceOf = ({ uri, headers, contentType, tracks }: Stream) => ({
+  uri,
+  headers,
+  contentType,
+  assSubtitles: tracks.subtitles.some(({ url, codec }) => !url && ASS_CODECS.has(codec ?? '')),
+});
 
 function create(stream: Stream, startSeconds: number, buffer: BufferOptions) {
   const player = createVideoPlayer(sourceOf(stream));
