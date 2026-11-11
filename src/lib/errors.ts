@@ -1,6 +1,6 @@
 import { t } from '@/i18n';
 
-import { HttpError } from './jellyfin/api';
+import { HttpError, NoAnswerError } from './jellyfin/api';
 
 export type Problem = 'offline' | 'unreachable' | 'signedOut' | 'notFound' | 'generic';
 
@@ -13,8 +13,8 @@ export function classifyError(error: unknown, online: boolean): Problem {
     if (error.status >= 500) return 'unreachable';
     return 'generic';
   }
-  // fetch rejects with a TypeError ("Network request failed") when the host does not answer.
-  if (error instanceof TypeError) return 'unreachable';
+  // fetch rejects with a TypeError ("Network request failed") when the host refuses the connection.
+  if (error instanceof TypeError || error instanceof NoAnswerError) return 'unreachable';
   return 'generic';
 }
 
