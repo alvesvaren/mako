@@ -211,6 +211,102 @@ Change 6 caused this. While a screen transition runs, react-native-screens makes
 | Software layers drawn | 3 (202, 175, 176 ms) | 0 |
 | Longest main-thread frame | 626 ms | 127 ms |
 
+### 11. Drawing ASS subtitles in their own view (kept, with a known limit)
+
+Playback stopped for tens of seconds at heavy typesetting, with the network idle. In `CUES` mode libass draws every subtitle event into bitmaps on the thread that reads the video from the file, so no new video arrives while it draws. Fladder uses the same mode and stopped at the same place on this TV (Oshi no Ko, *Plan*, position 284 for over 20 s, its loader thread at 85–97 %).
+
+`OVERLAY_OPEN_GL` draws them on its own thread in a view above the video.
+
+| Oshi no Ko, *Plan*, through the phone scene at 4:40 | `CUES` | `OVERLAY_OPEN_GL` |
+|---|---:|---:|
+| Playback stalls | stopped at 4:46 for 30 s or more | none |
+| `ExoPlayer:Loader` CPU | about 100 % of a core | 15 % |
+| App memory (PSS) | 447 MB | 283 MB |
+
+One run each. Video no longer waits for subtitles, but in such scenes subtitles are late. Seen on the TV: they fall behind and sometimes show typesetting that belongs to another moment, and one screenshot had a black box that should not be there. Neither has been explained.
+
+Why such a scene is slow, from a profile of the render thread: about 200 events are active at once, each lasting a single frame, with its own perspective and blur, so nothing can be reused between frames. A frame takes 360–720 ms where 41 ms is available. Two thirds of that is libass's Gaussian blur, 12 % filling and combining bitmaps. libass has assembly for x86 and 64-bit ARM only, and this TV runs 32-bit Android only, so everything is plain C.
+
+Tried and rejected:
+
+- `EFFECTS_OPEN_GL` draws onto each video frame. No stalls, but subtitles were just as late, and it tone-maps HDR to SDR.
+- Rendering at 540p with `maxRenderPixels` shortened the delay but did not remove it.
+
+### 12. Rendering subtitles ahead and showing them with their video frame (the rendering ahead kept, the surface replaced by change 14)
+
+The view from ass-media was late even when libass was fast, for three reasons found in its source:
+
+- It renders for the player's position, not for the video frame about to be shown.
+- It only renders on every third position update.
+- It swaps buffers with no presentation time, in a `TextureView`, which adds one or two vsyncs.
+
+`AssSubtitleSurface` in the expo-video patch replaces it. It is a translucent `SurfaceView` between the video and the app's own views.
+
+- **Clock:** ExoPlayer's frame metadata listener gives each video frame's timestamp and release time. The subtitle image is queued with the same release time, so the compositor shows both on the same vsync.
+- **Lead:** a thread renders up to 10 s ahead of playback, at the times of the frames to come. It stops at 128 MB of queued textures, or a sixteenth of the device's memory if that is less. It stays 1 s behind what the player has loaded, since dialogue reaches libass as it is loaded.
+- **When the lead is gone:** it skips ahead by as many frames as the last render took, at most 1 s. Subtitles then change less often but on the right frame.
+- **Textures:** libass-android uploads each image as a texture on the render thread, in a GL context that shares textures with the one that draws. Uploading on the drawing thread, from bitmaps, took up to 229 ms for one frame of the phone scene. Drawing shared textures takes 20–60 ms for the heaviest frame in a 10 s window.
+
+Measured with the view's own log (`adb shell setprop log.tag.AssSubtitleSurface DEBUG`), which reports every 240 video frames. *Not rendered in time* counts frames whose subtitles were not rendered when the frame was announced. One run, Oshi no Ko *Plan* from 4:28, with the libass that ass-kt 0.5.1 ships:
+
+| 10 s from | Not rendered in time | Longest render | Lead at the end |
+|---|---:|---:|---:|
+| 4:28, dialogue and signs | 11 of 240, at the start | 655 ms | 8.0 s |
+| 4:38, the phone scene from 4:45 | 4 | 585 ms | none |
+| 4:48, a blurred sign at 4:51 | 230 | 549 ms | none |
+| 4:58 | 43 | 8.6 s | 10 s |
+
+Dialogue and ordinary signs are rendered seconds before their frame. The phone scene still falls behind: libass needs about 500 ms for each of its frames. The sign at 4:51 takes 8.6 s in one call, and everything else waits for it, dialogue too. That was the subtitles being many seconds off from 4:53 on.
+
+Whether subtitles and video meet on screen has only been checked in screenshots, which show the compositor's output. The TV puts video on a hardware plane of its own. If its picture processing delays that plane, subtitles will look early. Not judged by eye yet.
+
+### 13. Our own build of libass, since ass-kt 0.5.1 ships it without optimisation (kept)
+
+Disassembling `libass.so` from the ass-kt 0.5.1 AAR shows unoptimised code in libass, fribidi and fontconfig: arguments stored to the stack and read back, nothing inlined, no NEON. FreeType in the same file is optimised. The build script of that version passes `CFLAGS` to libass, fribidi, fontconfig, expat and unibreak without the build type's flags, so they compile at `-O0`. FreeType and HarfBuzz go through CMake, which adds them. Upstream `main` passes the flags now (read at `6afb1d5`), but no release has been published since 0.5.1.
+
+`scripts/build-libass.sh` builds the same sources with `-O2` for 32- and 64-bit ARM. The results are checked in under `modules/mako-libass`, and the app packages them in place of the ones in ass-kt. x86_64 keeps the library from ass-kt. Same scene, one to three runs:
+
+| | As shipped | `-O2` |
+|---|---:|---:|
+| A frame of the phone scene, longest | 547–606 ms | 141–176 ms |
+| A frame of the phone scene, average | not measured | 56–74 ms |
+| The blurred sign at 4:51 | 8.5–8.6 s | 1.8–2.2 s |
+| Not rendered in time, 4:38 to 4:58 | 234 of 480 | 0 |
+| Skipped | 68 | 6–7 |
+| Shown late | by up to 8.3 s | nothing |
+
+libass is still slower than the video there, but 10 s of lead and 128 MB of textures carry the scene. With a limit of 48 MB the lead ran out 3 s into it. In a profile of the render thread across the scene and the sign, the blur is still 64 % of libass's time, now with NEON from the compiler.
+
+Only the 32-bit library has been run, on the TV. The 64-bit one is built and exports the same symbols, but no device has played with it.
+
+### 14. Drawing subtitles into the video frames (kept, replaces the surface of change 12)
+
+On the TV, subtitles in a layer of their own were about 250 ms ahead of the video and brighter than it, except in the picture mode *Standard*. The compositor's dump shows why: video sits on a hardware plane (`DEVICE(MM)`) that the TV's picture processing works on, and graphics do not pass through it. An app cannot see that delay or that processing, so no offset or colour correction holds for every TV and mode.
+
+`AssSubtitleEffect` in the expo-video patch is a Media3 video effect. It keeps the rendering ahead from change 12, with the same limits, and draws the textures of each frame onto the frame itself. The render thread's GL context shares textures with the one Media3 processes video in.
+
+- ass-media has such a mode, `EFFECTS_OPEN_GL`. It renders in step with the video, so it fell behind in the phone scene, and it multiplies alpha twice, which showed as a border around soft edges.
+- Media3 times the frames it gives an effect from the position where the video renderer started. A renderer of no samples catches that position and adds it back.
+- The effect is set only while an ASS track is selected. Other video keeps the direct path to the screen.
+
+Same scene, one run, with our libass: 0 of 480 frames not rendered in time, 4 skipped, nothing late, and at most 12 ms to draw the subtitles of a frame. Seen on the TV: in time and matching in colour.
+
+What it costs:
+
+- With an ASS track, video is composed by the GPU as graphics and no longer gets the TV's picture processing.
+- Paused, a change of subtitle track shows at the next frame.
+- **HDR becomes SDR.** With the effect forced on for titles without ASS, one run each of an HDR10 title (3840×1606) and a Dolby Vision title with an HDR10 layer (3840×2160): Media3 creates the effect with `hdr=false` and the compositor gets sRGB. In a screenshot the Dolby Vision title looks washed out. Without an ASS track, HDR is untouched.
+- **4K holds its frame rate.** In the same two runs all 240 frames of each 10 s arrived, and the effect took 4–13 ms a frame. libass at 4K was not measured, as those titles have no ASS.
+
+The library this was built against has 88 titles with ASS, all SDR and at most 1080p, and 29 in HDR or Dolby Vision, none with ASS. So nothing in it loses HDR today.
+
+## Ideas for subtitles
+
+- Drop `modules/mako-libass` once upstream publishes a release built with optimisation.
+- Hand-written NEON for libass's blur on 32-bit ARM, as it has for x86 and 64-bit ARM.
+- A second libass instance, to render on two cores.
+- Doing the blur on the GPU, which means replacing that part of libass.
+
 ## What the frame time is made of
 
 The GPU is a Mali-G52. Both Mako and Wholphin redraw all of the 1920×1080 surface on every frame, even when only one row moves, and the display hardware composes the result, not the GPU.
