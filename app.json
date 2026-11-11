@@ -41,7 +41,10 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "packagingOptions": {
+              "pickFirst": ["**/libass.so"]
+            }
           }
         }
       ],

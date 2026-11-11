@@ -1,0 +1,13 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'se.alve.mako'
+version = '1.0.0'
+
+// Holds only libass.so, built by scripts/build-libass.sh, in src/main/jniLibs. The app packages it in place of the
+// unoptimised one in ass-kt.
+android {
+  namespace "se.alve.mako.libass"
+}
