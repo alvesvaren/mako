@@ -1,18 +1,512 @@
 diff --git a/android/build.gradle b/android/build.gradle
-index 3521ccaa234030423f9429ba724970845c2771f7..30e470233826c01eadb50a1577f3f7d0e1ff9dee 100644
+index 3521ccaa234030423f9429ba724970845c2771f7..46f6255f16f1a8d57996aeba9e197f9313889362 100644
 --- a/android/build.gradle
 +++ b/android/build.gradle
-@@ -25,6 +25,8 @@ dependencies {
+@@ -25,6 +25,10 @@ dependencies {
    implementation "androidx.media3:media3-exoplayer-hls:${androidxMedia3Version}"
    implementation "androidx.media3:media3-ui:${androidxMedia3Version}"
    implementation "androidx.media3:media3-datasource-okhttp:${androidxMedia3Version}"
 +  // libass-backed ASS/SSA subtitle rendering (same library as the Fladder Jellyfin client)
 +  api "io.github.peerless2012:ass-media:0.5.1"
++  implementation "io.github.peerless2012:ass-kt:0.5.1"
++  implementation "androidx.media3:media3-effect:${androidxMedia3Version}"
  
    def fragment_version = "1.8.9"
    implementation "androidx.fragment:fragment:$fragment_version"
+diff --git a/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt b/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..eaa03c394a455e8d4ae62e51a516a1fcdfc161b8
+--- /dev/null
++++ b/android/src/main/java/expo/modules/video/AssSubtitleEffect.kt
+@@ -0,0 +1,486 @@
++package expo.modules.video
++
++import android.app.ActivityManager
++import android.content.Context
++import android.opengl.EGL14
++import android.opengl.GLES20
++import android.os.Handler
++import android.os.HandlerThread
++import android.util.Log
++import androidx.annotation.OptIn
++import androidx.media3.common.C
++import androidx.media3.common.Player
++import androidx.media3.common.Tracks
++import androidx.media3.common.VideoSize
++import androidx.media3.common.util.GlProgram
++import androidx.media3.common.util.GlUtil
++import androidx.media3.common.util.Size
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.effect.BaseGlShaderProgram
++import androidx.media3.effect.GlEffect
++import androidx.media3.effect.GlShaderProgram
++import androidx.media3.exoplayer.ExoPlayer
++import androidx.media3.exoplayer.NoSampleRenderer
++import androidx.media3.exoplayer.Renderer
++import androidx.media3.exoplayer.RenderersFactory
++import io.github.peerless2012.ass.AssFrame
++import io.github.peerless2012.ass.AssTex
++import io.github.peerless2012.ass.AssTexType
++import io.github.peerless2012.ass.media.AssHandler
++import java.util.concurrent.ConcurrentLinkedQueue
++import java.util.concurrent.atomic.AtomicInteger
++import kotlin.concurrent.withLock
++
++private const val TAG = "AssSubtitleEffect"
++
++/** How far ahead of the video libass renders. */
++private const val LOOKAHEAD_US = 10_000_000L
++
++/** Dialogue reaches libass as the player loads it. Stay this far behind the loaded position, so that every line of a rendered time is there. */
++private const val UNLOADED_MARGIN_US = 1_000_000L
++private const val BUFFERED_POLL_MS = 250L
++
++/** Rendered images waiting for their frame, as bytes of texture: this much, or less on a device with little memory. */
++private const val MAX_QUEUED_BYTES = 128L shl 20
++private const val MAX_QUEUED_SHARE = 16
++
++/** The furthest libass skips ahead when it is slower than the video. One slow frame says little about the next. */
++private const val MAX_SKIP_US = 1_000_000L
++
++/** How long rendering leaves libass to the loader when the loader waited for it. */
++private const val LOADER_YIELD_MS = 10L
++
++/**
++ * How far from a frame's time libass may render its image. Frame-exact typesetting puts its changes between frames,
++ * well clear of them, so an image this close to its frame is the one the frame should show.
++ */
++private const val MAX_SKEW_US = 2_000L
++
++/** Until the frame period is known. */
++private const val DEFAULT_FRAME_PERIOD_US = 1_000_000.0 / 24
++
++/** A step between two frames longer than this is a seek. */
++private const val MAX_FRAME_GAP_US = 1_000_000L
++
++/** Before anything else on a timeline. */
++private const val NEVER = Long.MIN_VALUE / 2
++private const val STATS_FRAMES = 240
++
++private val NO_IMAGES = emptyArray<AssTex>()
++
++private const val VERTEX_SHADER = """
++attribute vec2 aPosition;
++uniform float uFlip;
++varying vec2 vTexture;
++void main() {
++  gl_Position = vec4(aPosition, 0.0, 1.0);
++  vTexture = vec2(aPosition.x, aPosition.y * uFlip) * 0.5 + 0.5;
++}"""
++
++private const val VIDEO_SHADER = """
++precision mediump float;
++uniform sampler2D uTexture;
++varying vec2 vTexture;
++void main() {
++  gl_FragColor = texture2D(uTexture, vTexture);
++}"""
++
++private const val IMAGE_SHADER = """
++precision mediump float;
++uniform sampler2D uTexture;
++uniform vec4 uColor;
++varying vec2 vTexture;
++void main() {
++  gl_FragColor = uColor * texture2D(uTexture, vTexture).a;
++}"""
++
++/**
++ * Draws libass subtitles into the video frames, as a Media3 video effect.
++ *
++ * In the picture itself, subtitles pass through the same processing in the TV as the video, and so match it in
++ * time and colour. In a layer of their own they were 250 ms early on a TV that holds video back, and brighter.
++ *
++ * A thread renders ahead of playback, at the times of the frames to come, into textures. Its GL context shares
++ * them with the one that processes the video, which draws the textures of each frame on top of it. Heavy
++ * typesetting then takes time from the lead and not from the video. When the lead is gone, libass renders only
++ * the frames it can finish in time.
++ */
++@OptIn(UnstableApi::class)
++class AssSubtitleEffect(context: Context, private val assHandler: AssHandler) : GlEffect, Player.Listener {
++  private lateinit var player: ExoPlayer
++
++  /** What libass draws from [timeUs] until the next sample, as textures of the GL contexts numbered [contexts]. */
++  private class Sample(val timeUs: Long, val images: Array<AssTex>, val generation: Int, val contexts: Int) {
++    var bytes = images.sumOf { it.w * it.h }
++  }
++
++  /** Bumped when what was rendered no longer holds. Results of an older generation are dropped. */
++  private val generation = AtomicInteger()
++  private val queuedBytes = AtomicInteger()
++  private val maxQueuedBytes = ActivityManager.MemoryInfo()
++    .also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
++    .totalMem.div(MAX_QUEUED_SHARE).coerceAtMost(MAX_QUEUED_BYTES)
++
++  /** From the render thread to the one that draws. */
++  private val rendered = ConcurrentLinkedQueue<Sample>()
++  private val main = Handler(context.mainLooper)
++  private val renderer = Handler(HandlerThread("AssRender").apply { start() }.looper)
++
++  @Volatile private var framePtsUs = 0L
++  /** Microseconds between frames: from the video's frame rate, or else measured. Kept exact, since libass renders up to [LOOKAHEAD_US] ahead on this grid. */
++  @Volatile private var framePeriodUs = DEFAULT_FRAME_PERIOD_US
++  @Volatile private var nominalPeriodUs = 0.0
++  /** How far ahead the measured frame period is good for [MAX_SKEW_US]. */
++  @Volatile private var periodReachUs = Long.MAX_VALUE
++  @Volatile private var bufferedUs = 0L
++  @Volatile private var renderedUntilUs = NEVER
++  @Volatile private var renderMaxUs = 0L
++  @Volatile private var skipped = 0L
++  @Volatile private var contexts = 0
++  @Volatile private var frameOriginUs = C.TIME_UNSET
++
++  @Volatile private var renderGeneration = -1
++
++  // The render thread's.
++  private var renderContexts = 0
++  private var lastRenderUs = 0L
++  private var visible = false
++  private val step = Runnable(::renderNext)
++
++  // The main thread's.
++  private var enabled = false
++  private val pollBuffered = object : Runnable {
++    override fun run() {
++      bufferedUs = player.bufferedPosition * 1000
++      nominalPeriodUs = player.videoFormat?.frameRate?.takeIf { it > 0 }?.let { 1_000_000.0 / it } ?: 0.0
++      main.postDelayed(this, BUFFERED_POLL_MS)
++    }
++  }
++
++  private val debug = Log.isLoggable(TAG, Log.DEBUG)
++
++  /**
++   * Media3 times the frames it hands an effect from the position where the video renderer started, and keeps that
++   * position to itself. A renderer of no samples is started at the same position and adds it back.
++   */
++  private val origin = object : NoSampleRenderer() {
++    private var offsetUs = 0L
++
++    override fun getName() = TAG
++
++    override fun onRendererOffsetChanged(offsetUs: Long) {
++      this.offsetUs = offsetUs
++    }
++
++    override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
++      if (frameOriginUs == C.TIME_UNSET) frameOriginUs = positionUs - offsetUs
++    }
++
++    override fun onReset() {
++      frameOriginUs = C.TIME_UNSET
++    }
++
++    override fun render(positionUs: Long, elapsedRealtimeUs: Long) = Unit
++
++    override fun isReady() = true
++
++    override fun isEnded() = true
++  }
++
++  /** [base] with the renderer that this effect takes its times from. */
++  fun renderersFactory(base: RenderersFactory) = RenderersFactory { handler, video, audio, text, metadata ->
++    base.createRenderers(handler, video, audio, text, metadata) + origin
++  }
++
++  /** Call once, with the player built from [renderersFactory]. */
++  fun attach(player: ExoPlayer) {
++    this.player = player
++    main.post {
++      player.addListener(this)
++      pollBuffered.run()
++    }
++    assHandler.renderCallback = { main.post(::restart) }
++  }
++
++  /**
++   * Whether the source about to be prepared goes through the effect: one with ASS subtitles, shown or not, as they
++   * may be switched on later. Other video keeps the direct path to the screen, and with it HDR. Call before the
++   * player is given the source. Media3 fails when the effects change under a running decoder, so the player is
++   * stopped first if they do.
++   */
++  fun use(assSubtitles: Boolean) {
++    if (assSubtitles == enabled) return
++    enabled = assSubtitles
++    if (player.playbackState != Player.STATE_IDLE) player.stop()
++    player.setVideoEffects(if (assSubtitles) listOf(this) else emptyList())
++  }
++
++  fun release() {
++    assHandler.renderCallback = null
++    main.removeCallbacks(pollBuffered)
++    player.removeListener(this)
++    renderer.post { gl { closeGl() } }
++    renderer.looper.quitSafely()
++  }
++
++  override fun onTracksChanged(tracks: Tracks) = restart()
++
++  override fun onVideoSizeChanged(videoSize: VideoSize) = restart()
++
++  override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
++    // Called in the GL context that processes the video. The render thread gets one that shares its textures.
++    val display = EGL14.eglGetCurrentDisplay()
++    val shared = GlUtil.createEglContext(EGL14.eglGetCurrentContext(), display, 2, GlUtil.EGL_CONFIG_ATTRIBUTES_RGBA_8888)
++    val number = ++contexts
++    renderer.post {
++      gl {
++        closeGl()
++        GlUtil.createFocusedPlaceholderEglSurface(shared, display)
++        renderContexts = number
++      }
++    }
++    restart()
++    if (debug) Log.d(TAG, "program hdr=$useHdr")
++    return Program(useHdr)
++  }
++
++  private fun Handler.schedule() {
++    removeCallbacks(step)
++    post(step)
++  }
++
++  /** Throws away everything rendered and starts over at the current frame. Not `flush`, which inside [Program] is Media3's. */
++  private fun restart() {
++    generation.incrementAndGet()
++    renderer.schedule()
++  }
++
++  /** Renders the next frame that is not rendered yet, and goes on to the one after. On the render thread. */
++  private fun renderNext() {
++    val current = generation.get()
++    if (current != renderGeneration) {
++      renderGeneration = current
++      renderedUntilUs = NEVER
++      visible = false
++      // libass leaves out the images of a frame that equals the one it rendered before. A frame of nothing makes it
++      // return the next one whole.
++      assHandler.render?.renderFrame(-1, AssTexType.TEXTURE)
++    }
++    val render = assHandler.render ?: return
++    if (EGL14.eglGetCurrentContext() == EGL14.EGL_NO_CONTEXT) return
++    val pts = framePtsUs
++    val period = framePeriodUs
++    // The frames that pass while one renders. When libass is slower than the video, it skips this far ahead, and
++    // the subtitles change less often but each time on the right frame.
++    val behind = Math.round(minOf(lastRenderUs, MAX_SKIP_US) / period)
++    val ahead = (Math.floor((renderedUntilUs - pts) / period + 0.5).toLong() + 1).coerceAtLeast(0)
++    // Starting over, the frame on screen comes first, late or not: paused, no other frame will follow.
++    val frame = if (renderedUntilUs == NEVER) 0 else maxOf(behind, ahead)
++    val timeUs = pts + Math.round(frame * period)
++    if (frame > ahead && renderedUntilUs != NEVER) skipped += frame - ahead
++    val full = timeUs > minOf(pts + minOf(LOOKAHEAD_US, periodReachUs), bufferedUs - UNLOADED_MARGIN_US) || queuedBytes.get() > maxQueuedBytes
++    // The frame on screen is rendered whatever the limits say.
++    if (full && frame > behind) return
++
++    val lock = assHandler.ass.lock
++    val result: AssFrame?
++    val contended: Boolean
++    lock.withLock {
++      val start = System.nanoTime()
++      // libass-android uploads each image as a texture in this thread's context.
++      result = render.renderFrame((timeUs + 500) / 1000, AssTexType.TEXTURE)
++      lastRenderUs = (System.nanoTime() - start) / 1000
++      contended = lock.hasQueuedThreads()
++    }
++    renderMaxUs = maxOf(renderMaxUs, lastRenderUs)
++
++    // No frame means nothing to draw, and a frame without images means no change.
++    val images = if (result == null) NO_IMAGES.takeIf { visible } else result.images
++    if (images != null) {
++      visible = result != null
++      val sample = Sample(timeUs, images, current, renderContexts)
++      queuedBytes.addAndGet(sample.bytes)
++      // The other context sees the textures once they are flushed.
++      GLES20.glFlush()
++      rendered.add(sample)
++    }
++    renderedUntilUs = timeUs
++    // The loader takes the same lock for each line of dialogue it reads. Rendering back to back would let it in
++    // once per frame, and the video would run out of buffer.
++    if (contended) Thread.sleep(LOADER_YIELD_MS)
++    renderer.schedule()
++  }
++
++  /** Destroys this thread's context, if it has one. Its textures go with the last context that shares them. */
++  private fun closeGl() {
++    val context = EGL14.eglGetCurrentContext()
++    if (context == EGL14.EGL_NO_CONTEXT) return
++    val display = EGL14.eglGetCurrentDisplay()
++    val surface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
++    GlUtil.destroyEglContext(display, context)
++    GlUtil.destroyEglSurface(display, surface)
++  }
++
++  /** A failure in GL costs the subtitles, not the app. */
++  private inline fun gl(block: () -> Unit) {
++    try {
++      block()
++    } catch (e: Exception) {
++      Log.e(TAG, "GL failed", e)
++    }
++  }
++
++  /** Copies each video frame and draws its subtitles on top. Everything here runs on the thread that processes the video. */
++  private inner class Program(useHdr: Boolean) : BaseGlShaderProgram(useHdr, 1) {
++    private val contextNumber = contexts
++    private val video = GlProgram(VERTEX_SHADER, VIDEO_SHADER)
++    private val image = GlProgram(VERTEX_SHADER, IMAGE_SHADER)
++    private val videoPosition = video.getAttributeArrayLocationAndEnable("aPosition")
++    private val imagePosition = image.getAttributeArrayLocationAndEnable("aPosition")
++    private val quad = GlUtil.createBuffer(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
++    private var width = 0
++    private var height = 0
++
++    private val timeline = ArrayDeque<Sample>()
++    private var timelineGeneration = -1
++
++    private var frames = 0
++    private var uncovered = 0
++    private var maxLateUs = 0L
++    private var maxSkewUs = 0L
++    private var anchorPtsUs = 0L
++    private var anchorFrames = 0
++    private var minStepUs = Long.MAX_VALUE
++    private var maxStepUs = 0L
++    private var lastDueUs = NEVER
++    private var maxDrawUs = 0L
++
++    override fun configure(inputWidth: Int, inputHeight: Int): Size {
++      width = inputWidth
++      height = inputHeight
++      return Size(inputWidth, inputHeight)
++    }
++
++    override fun drawFrame(inputTexId: Int, frameTimeUs: Long) {
++      val start = System.nanoTime()
++      val presentationTimeUs = frameTimeUs + (frameOriginUs.takeUnless { it == C.TIME_UNSET } ?: 0)
++      val sinceLast = presentationTimeUs - framePtsUs
++      val seeked = sinceLast !in 0..MAX_FRAME_GAP_US
++      // Timestamps in Matroska are whole milliseconds, so the step between two frames alternates, 41 and 42 ms at
++      // 23.976 fps. Ten seconds ahead, the step of one pair would be frames off.
++      if (seeked) {
++        anchorPtsUs = presentationTimeUs
++        anchorFrames = 0
++        minStepUs = Long.MAX_VALUE
++        maxStepUs = 0
++      } else if (sinceLast > 0) {
++        anchorFrames++
++        minStepUs = minOf(minStepUs, sinceLast)
++        maxStepUs = maxOf(maxStepUs, sinceLast)
++      }
++      val nominal = nominalPeriodUs
++      if (nominal > 0) {
++        framePeriodUs = nominal
++        periodReachUs = Long.MAX_VALUE
++      } else if (anchorFrames > 0) {
++        // The average over all frames since the last seek. Rounded timestamps leave it off by at most their spread
++        // over the frames counted, which grows into an error at each frame rendered ahead.
++        framePeriodUs = (presentationTimeUs - anchorPtsUs).toDouble() / anchorFrames
++        val spreadUs = maxStepUs - minStepUs
++        periodReachUs = if (spreadUs == 0L) Long.MAX_VALUE else (MAX_SKEW_US * anchorFrames / spreadUs * framePeriodUs).toLong()
++      } else {
++        framePeriodUs = DEFAULT_FRAME_PERIOD_US
++        periodReachUs = 0
++      }
++      framePtsUs = presentationTimeUs
++      if (seeked) restart() else renderer.schedule()
++      if (renderedUntilUs < presentationTimeUs - framePeriodUs / 2) uncovered++
++
++      GLES20.glDisable(GLES20.GL_BLEND)
++      video.use()
++      GLES20.glUniform1f(video.getUniformLocation("uFlip"), 1f)
++      GLES20.glVertexAttribPointer(videoPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
++      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
++      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, inputTexId)
++      GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
++
++      val images = current(presentationTimeUs).images
++      if (images.isNotEmpty()) {
++        GLES20.glEnable(GLES20.GL_BLEND)
++        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
++        image.use()
++        // Images have their first row at the top.
++        GLES20.glUniform1f(image.getUniformLocation("uFlip"), -1f)
++        GLES20.glVertexAttribPointer(imagePosition, 2, GLES20.GL_FLOAT, false, 0, quad)
++        val color = image.getUniformLocation("uColor")
++        for (tex in images) {
++          GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex.tex)
++          // libass gives RGBA with the alpha inverted. Blending wants the colour multiplied by its alpha.
++          val alpha = (255 - (tex.color and 0xFF)) / 255f
++          val scale = alpha / 255f
++          GLES20.glUniform4f(color, (tex.color ushr 24) * scale, (tex.color ushr 16 and 0xFF) * scale, (tex.color ushr 8 and 0xFF) * scale, alpha)
++          GLES20.glViewport(tex.x, height - tex.y - tex.h, tex.w, tex.h)
++          GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
++        }
++        GLES20.glViewport(0, 0, width, height)
++        GLES20.glDisable(GLES20.GL_BLEND)
++      }
++      maxDrawUs = maxOf(maxDrawUs, (System.nanoTime() - start) / 1000)
++      if (debug && ++frames == STATS_FRAMES) logStats(presentationTimeUs)
++    }
++
++    /** The newest sample at or before the frame at [ptsUs]. Older ones are freed. */
++    private fun current(ptsUs: Long): Sample {
++      val now = generation.get()
++      if (now != timelineGeneration) {
++        timelineGeneration = now
++        timeline.forEach(::free)
++        timeline.clear()
++        timeline.add(Sample(NEVER, NO_IMAGES, now, contextNumber))
++      }
++      while (true) {
++        val sample = rendered.poll() ?: break
++        if (sample.generation == now) timeline.add(sample) else free(sample)
++        maxLateUs = maxOf(maxLateUs, ptsUs - sample.timeUs)
++      }
++      val dueUs = ptsUs + Math.round(framePeriodUs / 2)
++      while (timeline.size > 1 && timeline[1].timeUs <= dueUs) free(timeline.removeFirst())
++      val shown = timeline.first()
++      // How far the time libass rendered is from this frame's, for a change rendered before its frame.
++      if (debug && shown.timeUs > lastDueUs) maxSkewUs = maxOf(maxSkewUs, Math.abs(ptsUs - shown.timeUs))
++      lastDueUs = dueUs
++      return shown
++    }
++
++    /** Deletes the textures of [sample], unless they went with an earlier GL context. */
++    private fun free(sample: Sample) {
++      queuedBytes.addAndGet(-sample.bytes)
++      sample.bytes = 0
++      if (sample.contexts != contextNumber) return
++      GLES20.glDeleteTextures(sample.images.size, IntArray(sample.images.size) { sample.images[it].tex }, 0)
++    }
++
++    override fun release() {
++      super.release()
++      timeline.forEach(::free)
++      video.delete()
++      image.delete()
++    }
++
++    /** Logs how well rendering keeps up, with `adb shell setprop log.tag.AssSubtitleEffect DEBUG` set before the player is created. */
++    private fun logStats(ptsUs: Long) {
++      Log.d(
++        TAG,
++        "ptsMs=${ptsUs / 1000} frames=$frames uncovered=$uncovered skipped=$skipped maxLateMs=${maxLateUs / 1000} maxSkewUs=$maxSkewUs periodUs=${"%.2f".format(framePeriodUs)} nominalUs=${"%.2f".format(nominalPeriodUs)} maxDrawMs=${maxDrawUs / 1000} " +
++          "maxRenderMs=${renderMaxUs / 1000} leadMs=${(renderedUntilUs - ptsUs) / 1000} queuedKb=${queuedBytes.get() / 1024} size=${width}x$height"
++      )
++      frames = 0
++      uncovered = 0
++      maxLateUs = 0
++      maxSkewUs = 0
++      maxDrawUs = 0
++      renderMaxUs = 0
++      skipped = 0
++    }
++  }
++}
 diff --git a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
-index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a72a7376d 100644
+index 7ccce9681477328701755792fdc3bab09b428e30..9380ba79dcb996c6bd64edcdb408b5406712f2ca 100644
 --- a/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 +++ b/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 @@ -19,6 +19,11 @@ import androidx.media3.common.util.UnstableApi
@@ -27,7 +521,15 @@ index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a
  import androidx.media3.exoplayer.analytics.AnalyticsListener
  import androidx.media3.exoplayer.hls.HlsManifest
  import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-@@ -58,6 +63,24 @@ import java.lang.ref.WeakReference
+@@ -27,6 +32,7 @@ import androidx.media3.ui.PlayerView
+ import expo.modules.kotlin.AppContext
+ import expo.modules.kotlin.exception.Exceptions
+ import expo.modules.kotlin.sharedobjects.SharedObject
++import expo.modules.video.AssSubtitleEffect
+ import expo.modules.video.IntervalUpdateClock
+ import expo.modules.video.IntervalUpdateEmitter
+ import expo.modules.video.VideoView
+@@ -58,6 +64,24 @@ import java.lang.ref.WeakReference
  import kotlin.time.DurationUnit
  
  // https://developer.android.com/guide/topics/media/media3/getting-started/migration-guide#improvements_in_media3
@@ -52,7 +554,7 @@ index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a
  @UnstableApi
  class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSource?, playerBuilderOptions: expo.modules.video.records.PlayerBuilderOptions? = null) : AutoCloseable, SharedObject(appContext), IntervalUpdateEmitter {
    // This improves the performance of playing DRM-protected content
-@@ -74,8 +97,16 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -74,8 +98,20 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
    val audioTracks: VideoPlayerAudioTracks = VideoPlayerAudioTracks(this)
    val trackSelector = DefaultTrackSelector(context)
  
@@ -60,34 +562,41 @@ index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a
 +    FontCache.setUp(context)
 +  }
 +
-+  // Renders ASS/SSA with libass into Media3 cues, keeping styling, positioning and embedded fonts.
-+  val assHandler = AssHandler(AssRenderType.CUES, AssHandlerConfig())
++  // Renders ASS/SSA with libass, keeping styling, positioning and embedded fonts. `AssSubtitleEffect` draws them into
++  // the video on a thread of its own. As Media3 cues, libass would run on the thread that reads the video, and heavy
++  // typesetting stalls playback. The type makes libass render at the video's size.
++  val assHandler = AssHandler(AssRenderType.EFFECTS_OPEN_GL, AssHandlerConfig())
 +  val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
++
++  private val assSubtitles = AssSubtitleEffect(context, assHandler)
 +
    val player = ExoPlayer
 -    .Builder(context, renderersFactory)
-+    .Builder(context, AssRenderersFactory(assHandler, renderersFactory))
++    .Builder(context, assSubtitles.renderersFactory(AssRenderersFactory(assHandler, renderersFactory)))
      .apply {
        setLooper(context.mainLooper)
        setLoadControl(loadControl)
-@@ -90,6 +121,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -90,6 +126,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        playerBuilderOptions?.videoChangeFrameRateStrategy?.let {
          videoChangeFrameRateStrategy = it.toMedia3Strategy()
        }
-+      assHandler.init(this)
++      // Not `assHandler.init`, which would add ass-media's own video effect.
++      addListener(assHandler)
++      assSubtitles.attach(this)
      }
  
    internal val firstFrameEventGenerator: FirstFrameEventGenerator
-@@ -417,6 +449,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -417,6 +456,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
        player.removeListener(playerListener)
        player.removeAnalyticsListener(analyticsListener)
        player.release()
++      assSubtitles.release()
 +      // libass frees the embedded fonts here, which takes seconds on a TV, and the app is frozen if that is the main thread.
 +      Thread { assHandler.release() }.apply { priority = Thread.MIN_PRIORITY }.start()
      }
      uncommittedSource = null
      commitedSource = null
-@@ -447,7 +481,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -447,9 +489,10 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      currentVideoTrack = null
  
      val newSource = uncommittedSource
@@ -95,9 +604,12 @@ index 7ccce9681477328701755792fdc3bab09b428e30..88f554e3f05430a018e54b3a40cb718a
 +    val mediaSource = newSource?.toMediaSource(context, assSubtitleParserFactory, assHandler)
  
      mediaSource?.let {
++      assSubtitles.use(newSource.assSubtitles)
        player.setMediaSource(it)
+       player.prepare()
+       commitedSource = newSource
 diff --git a/android/src/main/java/expo/modules/video/records/VideoSource.kt b/android/src/main/java/expo/modules/video/records/VideoSource.kt
-index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..e47f99aca9032e48e9f335a6a58f1d051d022410 100644
+index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..61158036833f64dc5b6361d11b6798c72025b76e 100644
 --- a/android/src/main/java/expo/modules/video/records/VideoSource.kt
 +++ b/android/src/main/java/expo/modules/video/records/VideoSource.kt
 @@ -16,6 +16,8 @@ import expo.modules.kotlin.records.Field
@@ -109,7 +621,17 @@ index b0bfb494a008e02396e01ddb7f4857f0f3f70d7d..e47f99aca9032e48e9f335a6a58f1d05
  import expo.modules.video.enums.ContentType
  import java.io.Serializable
  import expo.modules.kotlin.types.OptimizedRecord
-@@ -44,9 +46,13 @@ class VideoSource(
+@@ -28,7 +30,8 @@ class VideoSource(
+   @Field var metadata: VideoMetadata? = null,
+   @Field var headers: Map<String, String>? = null,
+   @Field var useCaching: Boolean = false,
+-  @Field val contentType: ContentType = ContentType.AUTO
++  @Field val contentType: ContentType = ContentType.AUTO,
++  @Field val assSubtitles: Boolean = false
+ ) : Record, Serializable {
+   private fun toMediaId(): String {
+     return "uri:${this.uri}" +
+@@ -44,9 +47,13 @@ class VideoSource(
        "ContentType:${this.contentType.value}"
    }
  
@@ -182,3 +704,41 @@ index 0f1207c76c98b17ad835843f9ae5d15951206a81..3016344821e4784ce37765ca69ef31a6
    )
    val mediaItem = videoSource.toMediaItem(context)
    return mediaSourceFactory.createMediaSource(mediaItem)
+diff --git a/build/VideoPlayer.types.d.ts b/build/VideoPlayer.types.d.ts
+index cd40efa277a1525d48e3c3c5ab5e7fa9c63a97b9..816024bfc791eb2110f0b4b877ae089992c99888 100644
+--- a/build/VideoPlayer.types.d.ts
++++ b/build/VideoPlayer.types.d.ts
+@@ -361,6 +361,14 @@ export type VideoSourceObject = {
+      * @platform ios
+      */
+     contentType?: ContentType;
++
++    /**
++     * Whether the source has ASS or SSA subtitles in the container. The player then draws its video through libass
++     * on the GPU from the start, which costs HDR and the TV's own video path, whether the subtitles are shown or not.
++     * @default false
++     * @platform android
++     */
++    assSubtitles?: boolean;
+ };
+ /**
+  * Contains information about any errors that the player encountered during the playback
+diff --git a/src/VideoPlayer.types.ts b/src/VideoPlayer.types.ts
+index 07a2cdf7ca129d069102d05071713d5aa4db5004..4e415bd0d4e307a4fd5094b7be0497fc7ac46991 100644
+--- a/src/VideoPlayer.types.ts
++++ b/src/VideoPlayer.types.ts
+@@ -419,6 +419,14 @@ export type VideoSourceObject = {
+    * @platform ios
+    */
+   contentType?: ContentType;
++
++  /**
++   * Whether the source has ASS or SSA subtitles in the container. The player then draws its video through libass
++   * on the GPU from the start, which costs HDR and the TV's own video path, whether the subtitles are shown or not.
++   * @default false
++   * @platform android
++   */
++  assSubtitles?: boolean;
+ };
+ 
+ /**

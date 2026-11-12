@@ -50,6 +50,16 @@ export function buildUrl(server: string, path: string, query: Query = {}) {
   return params ? `${base}?${params}` : base;
 }
 
+/** The server did not answer in time: it is down, or out of reach, as behind a VPN that is off. */
+export class NoAnswerError extends Error {}
+
+/**
+ * How long a request waits for the server to start answering. React Native's fetch on Android never gives up by
+ * itself, so without this a server out of reach keeps the app loading until the system drops the connection,
+ * minutes later. The answer itself may take longer to arrive.
+ */
+const ANSWER_TIMEOUT_MS = 10_000;
+
 /** Calls a Jellyfin server and validates the JSON response. Pass `z.unknown()` for empty responses. */
 export async function serverRequest<S extends z.ZodType>(
   server: string,
@@ -57,19 +67,36 @@ export async function serverRequest<S extends z.ZodType>(
   schema: S,
   { method = 'GET', query, body, token, deviceId, signal }: RequestOptions = {},
 ): Promise<z.infer<S>> {
-  const response = await fetch(buildUrl(server, path, query), {
-    method,
-    signal,
-    headers: {
-      Authorization: authorization(token, deviceId),
-      Accept: 'application/json',
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!response.ok) throw new HttpError(response.status, `${method} ${path} → ${response.status}`);
-  const text = await response.text();
-  return schema.parse(text ? JSON.parse(text) : undefined);
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel);
+  let unanswered = false;
+  const timer = setTimeout(() => {
+    unanswered = true;
+    controller.abort();
+  }, ANSWER_TIMEOUT_MS);
+  try {
+    const response = await fetch(buildUrl(server, path, query), {
+      method,
+      signal: controller.signal,
+      headers: {
+        Authorization: authorization(token, deviceId),
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }).catch((error: unknown) => {
+      throw unanswered ? new NoAnswerError(`${method} ${path}: no answer from ${server}`) : error;
+    });
+    clearTimeout(timer);
+    if (!response.ok) throw new HttpError(response.status, `${method} ${path} → ${response.status}`);
+    const text = await response.text();
+    return schema.parse(text ? JSON.parse(text) : undefined);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }
 
 /** Same as `serverRequest`, against the signed-in server with the session token. */
