@@ -18,6 +18,9 @@ const lockable = <T extends z.ZodType>(value: T) => z.object({ value: value.null
 const config = z.object({
   settings: z
     .object({
+      /** Plugin 0.70 and later. */
+      seerr: z.object({ serverUrl: lockable(z.string()) }).nullish().catch(null),
+      /** Before plugin 0.70, which still keeps it in its saved configuration but no longer serves it. */
       jellyseerrServerUrl: lockable(z.string()),
       skipIntro: lockable(skipMode),
       skipOutro: lockable(skipMode),
@@ -34,7 +37,7 @@ const DEFAULT_SKIP: SkipMode = 'ask';
 export async function fetchStreamyfinSettings() {
   const { settings } = await api('streamyfin/config', config).catch(() => ({ settings: null }));
   return {
-    seerrUrl: settings?.jellyseerrServerUrl?.value ?? null,
+    seerrUrl: settings?.seerr?.serverUrl?.value ?? settings?.jellyseerrServerUrl?.value ?? null,
     skip: {
       Intro: settings?.skipIntro?.value ?? DEFAULT_SKIP,
       Outro: settings?.skipOutro?.value ?? DEFAULT_SKIP,
